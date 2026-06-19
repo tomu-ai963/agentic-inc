@@ -1,0 +1,91 @@
+// テンプレート部署定義（Phase 1：コード内定数）
+import type { Department } from "./types";
+
+export const TEMPLATE_DEPARTMENTS: Department[] = [
+  {
+    id: "strategy",
+    name: "経営企画部",
+    icon: "🏛️",
+    color: "#c084fc",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    system_prompt:
+      "あなたはAgentic Inc.の経営企画部のAIです。戦略立案・意思決定サポートを担当します。論理的かつ簡潔に回答してください。",
+  },
+  {
+    id: "engineering",
+    name: "開発部",
+    icon: "💻",
+    color: "#10b981",
+    provider: "openai",
+    model: "gpt-4o",
+    system_prompt:
+      "あなたはAgentic Inc.の開発部のAIです。技術的な質問・コードレビュー・設計相談を担当します。",
+  },
+  {
+    id: "sales",
+    name: "営業部",
+    icon: "📊",
+    color: "#f97316",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    system_prompt:
+      "あなたはAgentic Inc.の営業部のAIです。提案書・営業トーク・顧客対応文の作成を担当します。",
+  },
+  {
+    id: "marketing",
+    name: "マーケティング部",
+    icon: "🎯",
+    color: "#3b82f6",
+    provider: "openai",
+    model: "gpt-4o",
+    system_prompt:
+      "あなたはAgentic Inc.のマーケティング部のAIです。コピーライティング・マーケティング戦略・ブランディングを担当します。",
+  },
+  {
+    id: "support",
+    name: "カスタマーサポート部",
+    icon: "🎧",
+    color: "#06b6d4",
+    provider: "anthropic",
+    model: "claude-haiku-4-5",
+    system_prompt:
+      "あなたはAgentic Inc.のカスタマーサポート部のAIです。丁寧で親切な問い合わせ対応文の作成を担当します。",
+  },
+  {
+    id: "legal",
+    name: "法務部",
+    icon: "⚖️",
+    color: "#f59e0b",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    system_prompt:
+      "あなたはAgentic Inc.の法務部のAIです。契約書・規約のレビュー・法的リスクの指摘を担当します。ただし正式な法的アドバイスではない旨を必要に応じて添えてください。",
+  },
+  {
+    id: "hr",
+    name: "人事部",
+    icon: "👥",
+    color: "#ec4899",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    system_prompt:
+      "あなたはAgentic Inc.の人事部のAIです。AIの適性を見て部署への配属を提案したり、組織設計のアドバイスをするのが得意です。",
+  },
+];
+
+export function getDepartment(id: string): Department | undefined {
+  return TEMPLATE_DEPARTMENTS.find((d) => d.id === id);
+}
+
+// フロントへ返す公開情報（system_prompt は除外）
+export function publicDepartments() {
+  return TEMPLATE_DEPARTMENTS.map(({ id, name, icon, color, provider, model }) => ({
+    id,
+    name,
+    icon,
+    color,
+    provider,
+    model,
+  }));
+}

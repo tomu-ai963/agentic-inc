@@ -1,0 +1,123 @@
+# Agentic Inc. — Phase 1 MVP
+
+AIで構成された仮想会社。ユーザーは「経営者」として各部署のAIに業務を依頼する。
+
+- **フロントエンド**: GitHub Pages（静的HTML、`frontend/`）
+- **バックエンド**: Cloudflare Workers（TypeScript、`worker/`）
+- **会話メモリ**: Cloudflare KV（TTL 1時間）
+- **認証**: 共有パスワード方式（Worker Secret `PASSWORD`）
+
+Phase 1 は Supabase 不使用。部署はコード内定数（テンプレ7部署）。
+
+---
+
+## ディレクトリ構成
+
+```
+agentic-inc/
+├── frontend/
+│   ├── index.html      # ログイン（パスワード入力）
+│   └── app.html        # メインUI（執務室 / 会議室 / 人事部）
+└── worker/
+    ├── src/
+    │   ├── index.ts        # ルーティング・CORS・認証
+    │   ├── http.ts         # CORS / JSON ヘルパー
+    │   ├── types.ts        # 型定義
+    │   ├── departments.ts  # テンプレ部署定数
+    │   ├── providers.ts    # AIプロバイダー抽象レイヤー
+    │   ├── memory.ts       # KV会話メモリ
+    │   ├── chat.ts         # POST /chat
+    │   ├── meeting.ts      # POST /meeting
+    │   └── hr.ts           # POST /hr-assign
+    ├── wrangler.toml
+    ├── package.json
+    └── tsconfig.json
+```
+
+---
+
+## セットアップ（Worker）
+
+```bash
+cd worker
+npm install
+
+# KV namespace 作成 → 出力された id を wrangler.toml の YOUR_KV_ID に貼る
+npx wrangler kv namespace create MEMORY
+
+# Secrets 設定
+npx wrangler secret put PASSWORD
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put ANTHROPIC_API_KEY
+
+# 型チェック
+npm run typecheck
+
+# ローカル起動 / デプロイ
+npm run dev
+npm run deploy
+```
+
+## セットアップ（フロントエンド）
+
+1. `frontend/index.html` と `frontend/app.html` の冒頭 `WORKER_URL` を、デプロイした Worker の URL に書き換える（両ファイルとも）。
+2. `frontend/` を GitHub Pages で公開する。
+
+---
+
+## API
+
+| Method | Path | 認証 | 説明 |
+|---|---|---|---|
+| GET | `/departments` | 不要 | 部署一覧（公開情報のみ） |
+| POST | `/chat` | 要 | 特定部署とチャット（メモリ付き） |
+| POST | `/meeting` | 要 | 複数部署へ並列送信（統合なし） |
+| POST | `/hr-assign` | 要 | 人事部AIが配属を提案 |
+| POST | `/reset-memory` | 要 | 会話メモリをリセット（`dept_id` 省略で全部署） |
+
+全 POST は body に `password` が必要。
+
+### リクエスト例
+
+```jsonc
+// POST /chat
+{ "password": "xxx", "dept_id": "engineering", "prompt": "...", "use_memory": true }
+
+// POST /meeting
+{ "password": "xxx", "dept_ids": ["strategy", "engineering"], "prompt": "..." }
+
+// POST /hr-assign
+{ "password": "xxx", "role_description": "データ分析が得意なAIを採用したい" }
+
+// POST /reset-memory
+{ "password": "xxx", "dept_id": "engineering" }  // dept_id 省略で全部署
+```
+
+---
+
+## メモリ仕様
+
+- KVキー: `memory:{sha256(password)}:{dept_id}`
+- 値: `Message[]`（直近10メッセージ）
+- TTL: 1時間
+- `/chat` は AI 呼び出しが成功したときのみ user/assistant ペアを追記
+
+---
+
+## Phase 1 完了条件
+
+- [x] `GET /departments` が部署一覧を返す
+- [x] `POST /chat` で各部署のAIと会話できる（KVメモリ保持・リセット）
+- [x] `POST /meeting` で複数部署へ並列送信
+- [x] `POST /hr-assign` で人事部AIが配属提案
+- [x] フロントエンドで全機能が操作可能
+- [x] CORS対応（GitHub Pages → Worker）
+
+※ 本番デプロイ・KV ID 設定・実APIキー投入は利用者側の作業。
+
+---
+
+## Phase 2 以降の予定
+
+部署の追加/編集/削除、システムプロンプトのカスタマイズ、Supabase 永続化、ユーザー認証、決済連携。
+未対応プロバイダー（grok / mistral / perplexity）は `providers.ts` で `enabled: false` のスタブとして枠だけ用意済み。

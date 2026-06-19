@@ -1,0 +1,15 @@
+# 依存
+node_modules/
+
+# Wrangler 設定（KV ID等を含むため非公開）
+worker/wrangler.toml
+
+# Wrangler キャッシュ・ビルド成果物
+.wrangler/
+worker/dist/
+dist/
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Agentic Inc. — ログイン</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@600;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #14141c;
+    --border: #262633;
+    --text: #e6e6f0;
+    --muted: #8a8aa0;
+    --accent: #c084fc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "JetBrains Mono", monospace;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 40px 36px;
+    width: 100%;
+    max-width: 380px;
+  }
+  .logo {
+    font-family: "Syne", sans-serif;
+    font-weight: 800;
+    font-size: 28px;
+    margin-bottom: 6px;
+  }
+  .logo .emoji { margin-right: 8px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 28px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+    padding: 13px 14px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    width: 100%;
+    margin-top: 18px;
+    background: var(--accent);
+    color: #0a0a0f;
+    border: none;
+    border-radius: 10px;
+    font-family: "Syne", sans-serif;
+    font-weight: 800;
+    font-size: 15px;
+    padding: 13px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  button:hover { opacity: 0.88; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .err {
+    color: #f87171;
+    font-size: 12px;
+    margin-top: 14px;
+    min-height: 16px;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo"><span class="emoji">🏢</span>Agentic Inc.</div>
+    <div class="sub">AIで構成された、あなたの仮想会社。</div>
+    <form id="loginForm">
+      <label for="pw">パスワード</label>
+      <input type="password" id="pw" autocomplete="current-password" placeholder="••••••••" required />
+      <button type="submit" id="submitBtn">入室する</button>
+      <div class="err" id="err"></div>
+    </form>
+  </div>
+
+<script>
+  // ▼▼▼ デプロイ後、Worker の URL に書き換える ▼▼▼
+  const WORKER_URL = "https://agentic-inc-worker.inverted-triangle-leef.workers.dev";
+  // ▲▲▲
+
+  const form = document.getElementById("loginForm");
+  const pw = document.getElementById("pw");
+  const err = document.getElementById("err");
+  const btn = document.getElementById("submitBtn");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    err.textContent = "";
+    btn.disabled = true;
+    btn.textContent = "確認中...";
+
+    // 認証専用エンドポイントは無いので、reset-memory(no-op相当) で password を検証する代わりに
+    // 軽量に hr-assign を使わず、保存して app 側で 401 を弾く方式。
+    // ここでは疎通＋パスワードを最小確認するため /chat へダミーを投げず、保存して遷移する。
+    try {
+      // 疎通確認のみ（部署一覧は認証不要）
+      const res = await fetch(WORKER_URL + "/departments");
+      if (!res.ok) throw new Error("サーバーに接続できません");
+      sessionStorage.setItem("agentic_pw", pw.value);
+      location.href = "app.html";
+    } catch (e2) {
+      err.textContent = "エラー: " + e2.message;
+      btn.disabled = false;
+      btn.textContent = "入室する";
+    }
+  });
+</script>
+</body>
+</html>
