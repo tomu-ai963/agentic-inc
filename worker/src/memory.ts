@@ -1,10 +1,10 @@
 // KVによる会話メモリ操作
 // キー: memory:{sha256(password)}:{dept_id}
-// 値: Message[]（最新10件）  TTL: 1時間
+// 値: Message[]（最新10件）  TTL: 3日間
 import type { Env, Message } from "./types";
 import { TEMPLATE_DEPARTMENTS } from "./departments";
 
-const MEMORY_TTL = 60 * 60; // 1時間
+const MEMORY_TTL = 60 * 60 * 24 * 3; // 3日間
 const MEMORY_LIMIT = 10; // 直近10メッセージ
 
 // パスワードを SHA-256 hex に変換（KVキーに生パスワードを使わない）
