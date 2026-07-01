@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
 <title>Agentic Inc.</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,8 +18,11 @@
     --accent: #c084fc;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
+  html { height: 100%; }
   body {
+    /* dvh: iOS Safari のソフトキーボード表示時にも実表示領域に追従させる */
+    height: 100vh;
+    height: 100dvh;
     background: var(--bg);
     color: var(--text);
     font-family: "JetBrains Mono", monospace;
@@ -44,8 +47,15 @@
     background: var(--panel);
     flex-shrink: 0;
   }
+  .head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .menu-btn {
+    display: none; background: transparent; border: 1px solid var(--border);
+    color: var(--text); font-family: inherit; font-size: 16px; line-height: 1;
+    padding: 7px 10px; border-radius: 8px; cursor: pointer; flex-shrink: 0;
+  }
   .brand {
     font-family: "Syne", sans-serif; font-weight: 800; font-size: 18px;
+    white-space: nowrap;
   }
   .nav { display: flex; gap: 8px; align-items: center; }
   .nav button {
@@ -66,6 +76,10 @@
     border-right: 1px solid var(--border);
     background: var(--panel);
     overflow-y: auto; padding: 12px;
+  }
+  .sidebar-backdrop {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.55); z-index: 50;
   }
   .side-title { font-size: 11px; color: var(--muted); margin: 6px 8px 12px; letter-spacing: 1px; }
   .dept-item {
@@ -145,13 +159,51 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   .hidden { display: none !important; }
+
+  /* ===== モバイル ===== */
+  @media (max-width: 768px) {
+    header { padding: 10px 12px; gap: 10px; }
+    .brand { font-size: 15px; }
+    .menu-btn { display: block; }
+    .nav {
+      flex: 1; min-width: 0;
+      overflow-x: auto; flex-wrap: nowrap;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .nav::-webkit-scrollbar { display: none; }
+    .nav button { flex-shrink: 0; padding: 7px 10px; }
+    .logout { flex-shrink: 0; }
+
+    /* サイドバーはドロワー化 */
+    .sidebar {
+      position: fixed; top: 0; left: 0; bottom: 0;
+      width: 240px; z-index: 60;
+      transform: translateX(-100%);
+      transition: transform 0.2s ease;
+      padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-backdrop.show { display: block; }
+
+    .chat-head { padding: 12px; }
+    .messages { padding: 16px 12px; }
+    .bubble { max-width: 88%; }
+    .composer { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+    .send-btn { padding: 0 14px; }
+    .pv-head { padding: 14px 12px; }
+    .pv-body { padding: 14px 12px; }
+  }
 </style>
 </head>
 <body>
   <div id="loadbar"></div>
 
   <header>
-    <div class="brand">🏢 Agentic Inc.</div>
+    <div class="head-left">
+      <button class="menu-btn" onclick="toggleSidebar()" aria-label="部署一覧を開く">☰</button>
+      <div class="brand">🏢 Agentic Inc.</div>
+    </div>
     <div class="nav">
       <button id="navChat" class="active" onclick="setMode('chat')">執務室</button>
       <button id="navMeeting" onclick="setMode('meeting')">会議室</button>
@@ -161,10 +213,11 @@
   </header>
 
   <div class="layout">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="side-title">部署一覧</div>
       <div id="deptList"></div>
     </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeSidebar()"></div>
 
     <div class="main">
       <!-- ===== 執務室（チャット） ===== -->
@@ -265,6 +318,17 @@
 
   function dept(id) { return DEPARTMENTS.find((d) => d.id === id); }
 
+  // ===== サイドバー（モバイルドロワー） =====
+  function toggleSidebar() {
+    const open = !document.getElementById("sidebar").classList.contains("open");
+    document.getElementById("sidebar").classList.toggle("open", open);
+    document.getElementById("sidebarBackdrop").classList.toggle("show", open);
+  }
+  function closeSidebar() {
+    document.getElementById("sidebar").classList.remove("open");
+    document.getElementById("sidebarBackdrop").classList.remove("show");
+  }
+
   // ===== 初期化 =====
   async function init() {
     startLoad();
@@ -308,6 +372,7 @@
   function selectDept(id) {
     currentDeptId = id;
     if (mode !== "chat") setMode("chat");
+    closeSidebar();
     renderSidebar();
     const d = dept(id);
     document.getElementById("chatHead").innerHTML = `
@@ -317,8 +382,34 @@
         <div class="mdl">${esc(d.provider)} / ${esc(d.model)}</div>
       </div>`;
     renderMessages();
+    loadHistory(id);
   }
 
+  // KV上のサーバー側履歴を初回選択時に取得して表示に反映
+  const historyLoaded = new Set();
+  async function loadHistory(id) {
+    if (historyLoaded.has(id)) return;
+    historyLoaded.add(id);
+    try {
+      const data = await api("/history", { dept_id: id });
+      if (data.ok && Array.isArray(data.messages) && data.messages.length) {
+        // ローカルに既に表示中の会話があれば（送信直後など）上書きしない
+        if (!(localHistory[id] || []).length) {
+          localHistory[id] = data.messages;
+          if (currentDeptId === id && mode === "chat") renderMessages();
+        }
+      }
+    } catch (e) {
+      historyLoaded.delete(id); // 通信エラー時は次回選択で再試行
+    }
+  }
+
+  function bubbleHtml(m) {
+    const cls = m.error ? "err" : m.role === "user" ? "user" : "ai";
+    return `<div class="bubble ${cls}">${esc(m.content)}</div>`;
+  }
+
+  // 全置換描画（部署切替・履歴リセット時のみ使う）
   function renderMessages() {
     const el = document.getElementById("messages");
     const hist = localHistory[currentDeptId] || [];
@@ -326,11 +417,27 @@
       el.innerHTML = '<div class="empty">この部署とまだ会話していません。</div>';
       return;
     }
-    el.innerHTML = hist.map((m) => {
-      const cls = m.error ? "err" : m.role === "user" ? "user" : "ai";
-      return `<div class="bubble ${cls}">${esc(m.content)}</div>`;
-    }).join("");
+    el.innerHTML = hist.map(bubbleHtml).join("");
     el.scrollTop = el.scrollHeight;
+  }
+
+  // 差分描画：末尾に1メッセージだけ追加
+  function appendMessage(m) {
+    const el = document.getElementById("messages");
+    el.querySelector(".empty")?.remove();
+    el.insertAdjacentHTML("beforeend", bubbleHtml(m));
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function showChatPending() {
+    const el = document.getElementById("messages");
+    el.querySelector(".empty")?.remove();
+    el.insertAdjacentHTML("beforeend",
+      '<div class="bubble ai" id="chatPending"><span class="spinner"></span> 回答待ち...</div>');
+    el.scrollTop = el.scrollHeight;
+  }
+  function removeChatPending() {
+    document.getElementById("chatPending")?.remove();
   }
 
   async function sendChat() {
@@ -338,24 +445,29 @@
     const text = input.value.trim();
     if (!text || !currentDeptId) return;
     const btn = document.getElementById("chatSend");
+    if (btn.disabled) return; // 送信中のEnter連打ガード
     btn.disabled = true;
     input.value = "";
 
-    if (!localHistory[currentDeptId]) localHistory[currentDeptId] = [];
-    localHistory[currentDeptId].push({ role: "user", content: text });
-    renderMessages();
+    const deptId = currentDeptId; // 応答待ち中に部署が切り替わっても正しい部署へ積む
+    if (!localHistory[deptId]) localHistory[deptId] = [];
+    const userMsg = { role: "user", content: text };
+    localHistory[deptId].push(userMsg);
+    appendMessage(userMsg);
+    showChatPending();
 
+    let reply;
     try {
-      const data = await api("/chat", { dept_id: currentDeptId, prompt: text, use_memory: true });
-      if (data.ok) {
-        localHistory[currentDeptId].push({ role: "assistant", content: data.text });
-      } else {
-        localHistory[currentDeptId].push({ role: "assistant", content: data.error || "エラー", error: true });
-      }
+      const data = await api("/chat", { dept_id: deptId, prompt: text, use_memory: true });
+      reply = data.ok
+        ? { role: "assistant", content: data.text }
+        : { role: "assistant", content: data.error || "エラー", error: true };
     } catch (e) {
-      localHistory[currentDeptId].push({ role: "assistant", content: "通信エラー: " + e.message, error: true });
+      reply = { role: "assistant", content: "通信エラー: " + e.message, error: true };
     }
-    renderMessages();
+    localHistory[deptId].push(reply);
+    removeChatPending();
+    if (currentDeptId === deptId && mode === "chat") appendMessage(reply);
     btn.disabled = false;
     input.focus();
   }

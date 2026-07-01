@@ -6,7 +6,7 @@ import { publicDepartments } from "./departments";
 import { handleChat } from "./chat";
 import { handleMeeting } from "./meeting";
 import { handleHrAssign } from "./hr";
-import { hashPassword, resetMemory } from "./memory";
+import { getMemory, hashPassword, resetMemory } from "./memory";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -50,6 +50,14 @@ export default {
         return handleMeeting(body, env);
       case "/hr-assign":
         return handleHrAssign(body, env);
+      case "/history": {
+        if (!body.dept_id) {
+          return json({ ok: false, error: "dept_id が必要です" }, 400);
+        }
+        const pwHash = await hashPassword(body.password);
+        const messages = await getMemory(env, pwHash, body.dept_id);
+        return json({ ok: true, dept_id: body.dept_id, messages });
+      }
       case "/reset-memory": {
         const pwHash = await hashPassword(body.password);
         const cleared = await resetMemory(env, pwHash, body.dept_id);
