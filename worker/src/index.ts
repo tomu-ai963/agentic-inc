@@ -7,6 +7,13 @@ import { handleChat } from "./chat";
 import { handleMeeting } from "./meeting";
 import { handleHrAssign } from "./hr";
 import { getMemory, hashPassword, resetMemory } from "./memory";
+import {
+  clientIp,
+  isRateLimited,
+  recordAuthFailure,
+  clearAuthFailures,
+  fixedDelay,
+} from "./ratelimit";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -39,9 +46,25 @@ export default {
     if (!body.password) {
       return json({ ok: false, error: "password が必要です" }, 400);
     }
+
+    // ブルートフォース対策：IP 単位のレート制限
+    const ip = clientIp(request);
+    if (await isRateLimited(env, ip)) {
+      return json(
+        { ok: false, error: "認証の試行回数が多すぎます。しばらくしてから再度お試しください。" },
+        429
+      );
+    }
+
     if (body.password !== env.PASSWORD) {
+      // 失敗を記録し、固定遅延を挟んでから返す（総当たりの速度を落とす）
+      await recordAuthFailure(env, ip);
+      await fixedDelay();
       return json({ ok: false, error: "パスワードが違います" }, 401);
     }
+
+    // 認証成功：失敗カウンタをクリア
+    await clearAuthFailures(env, ip);
 
     switch (path) {
       case "/chat":
