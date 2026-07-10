@@ -1,7 +1,7 @@
 // Agentic Inc. — Cloudflare Worker エントリポイント
 // ルーティング・CORS・認証
 import type { Env } from "./types";
-import { CORS_HEADERS, json } from "./http";
+import { corsHeaders, withCors, json } from "./http";
 import { publicDepartments } from "./departments";
 import { handleChat } from "./chat";
 import { handleMeeting } from "./meeting";
@@ -17,11 +17,19 @@ import {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get("Origin");
+
     // CORS プリフライト
     if (request.method === "OPTIONS") {
-      return new Response(null, { headers: CORS_HEADERS });
+      return new Response(null, { headers: corsHeaders(origin) });
     }
 
+    // ルーティング結果に Origin 別の CORS ヘッダーを付与して返す
+    return withCors(await handleRequest(request, env), origin);
+  },
+};
+
+async function handleRequest(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, ""); // 末尾スラッシュ除去
 
@@ -89,5 +97,4 @@ export default {
       default:
         return json({ ok: false, error: `Not Found: ${path}` }, 404);
     }
-  },
-};
+}
