@@ -3,14 +3,18 @@ import type { Env, Message } from "./types";
 import { getDepartment } from "./departments";
 import { callProvider } from "./providers";
 import { appendMemory, getMemory, hashPassword } from "./memory";
-import { json } from "./http";
+import { json, validateText } from "./http";
 
 export async function handleChat(body: any, env: Env): Promise<Response> {
   const { dept_id, prompt, use_memory = true } = body;
 
-  if (!dept_id || !prompt) {
-    return json({ ok: false, error: "dept_id と prompt が必要です" }, 400);
+  if (!dept_id) {
+    return json({ ok: false, error: "dept_id が必要です" }, 400);
   }
+
+  // 入力バリデーション（コスト増幅攻撃対策）
+  const promptError = validateText(prompt, "prompt");
+  if (promptError) return promptError;
 
   const dept = getDepartment(dept_id);
   if (!dept) {

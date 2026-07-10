@@ -2,18 +2,22 @@
 import type { CallResult, Env } from "./types";
 import { getDepartment } from "./departments";
 import { callProvider } from "./providers";
-import { json } from "./http";
+import { json, validateText, validateDeptIds } from "./http";
 
 export async function handleMeeting(body: any, env: Env): Promise<Response> {
   const { dept_ids, prompt } = body;
 
-  if (!Array.isArray(dept_ids) || dept_ids.length === 0 || !prompt) {
-    return json({ ok: false, error: "dept_ids（配列）と prompt が必要です" }, 400);
-  }
+  // 入力バリデーション（コスト増幅攻撃対策）
+  const promptError = validateText(prompt, "prompt");
+  if (promptError) return promptError;
+
+  const deptResult = validateDeptIds(dept_ids);
+  if ("error" in deptResult) return deptResult.error;
+  const ids = deptResult.ids;
 
   // 各部署へ並列呼び出し（1つ落ちても他は返す）
   const settled = await Promise.allSettled(
-    dept_ids.map(async (id: string): Promise<CallResult> => {
+    ids.map(async (id: string): Promise<CallResult> => {
       const dept = getDepartment(id);
       if (!dept) return { ok: false, text: `不明な部署: ${id}` };
       return callProvider(env, dept.provider, dept.model, [{ role: "user", content: prompt }], dept.system_prompt);
@@ -21,7 +25,7 @@ export async function handleMeeting(body: any, env: Env): Promise<Response> {
   );
 
   const results: Record<string, CallResult> = {};
-  dept_ids.forEach((id: string, i: number) => {
+  ids.forEach((id: string, i: number) => {
     const s = settled[i];
     results[id] =
       s.status === "fulfilled"

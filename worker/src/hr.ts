@@ -2,14 +2,14 @@
 import type { Env } from "./types";
 import { getDepartment, TEMPLATE_DEPARTMENTS } from "./departments";
 import { callProvider } from "./providers";
-import { json } from "./http";
+import { json, validateText } from "./http";
 
 export async function handleHrAssign(body: any, env: Env): Promise<Response> {
   const { role_description } = body;
 
-  if (!role_description) {
-    return json({ ok: false, error: "role_description が必要です" }, 400);
-  }
+  // 入力バリデーション（コスト増幅攻撃対策）
+  const roleError = validateText(role_description, "role_description");
+  if (roleError) return roleError;
 
   const hr = getDepartment("hr");
   if (!hr) {
