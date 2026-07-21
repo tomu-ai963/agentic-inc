@@ -17,7 +17,12 @@ Phase 1 は Supabase 不使用。部署はコード内定数（テンプレ7部�
 agentic-inc/
 ├── frontend/
 │   ├── index.html      # ログイン（パスワード入力）
-│   └── app.html        # メインUI（執務室 / 会議室 / 人事部）
+│   ├── app.html        # メインUI（執務室 / 会議室 / 人事部）
+│   └── config.js       # WORKER_URL（両HTMLで共通）
+├── test/               # リグレッション検証（test/README.md 参照）
+│   ├── frontend/       # jsdom によるフロントの検証
+│   ├── worker/         # wrangler dev + モックプロバイダーによるWorkerの検証
+│   └── lib/            # 共通ヘルパー
 └── worker/
     ├── src/
     │   ├── index.ts        # ルーティング・CORS・認証
@@ -68,6 +73,23 @@ npm run deploy
 > 代替にはなりません。
 >
 > 最終ローテーション: 2026-07-21
+
+## テスト
+
+P0〜P2 のレビュー対応が壊れていないかを確認する検証群を `test/` に置いている。
+
+```bash
+cd test
+npm install            # jsdom のみ
+
+npm test               # 全部（フロント + Worker）
+npm run test:frontend  # フロントのみ（wrangler 不要・速い）
+npm run test:worker    # Worker のみ（wrangler dev を自動起動）
+```
+
+対象範囲・仕組み・注意点は [test/README.md](test/README.md) を参照。
+Worker のテストは実APIを叩かないよう `worker/src/providers.ts` を一時的に書き換えるが、
+終了時（強制終了時は次回実行時）に自動で復元される。
 
 ## セットアップ（フロントエンド）
 

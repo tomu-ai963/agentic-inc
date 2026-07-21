@@ -13,3 +13,7 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# テストの一時ファイル
+test/.tmp-backup/
+test/frontend/.tmp-site/

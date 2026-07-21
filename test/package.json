@@ -1,0 +1,14 @@
+{
+  "name": "agentic-inc-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agentic Inc. のリグレッション検証（フロントエンド / Worker）",
+  "scripts": {
+    "test": "node run-all.js",
+    "test:frontend": "node run-all.js frontend",
+    "test:worker": "node run-all.js worker"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0"
+  }
+}
