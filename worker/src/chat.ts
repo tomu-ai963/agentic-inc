@@ -2,10 +2,14 @@
 import type { Env, Message } from "./types";
 import { getDepartment } from "./departments";
 import { callProvider } from "./providers";
-import { appendMemory, getMemory, hashPassword } from "./memory";
+import { appendMemory, getMemory } from "./memory";
 import { json, validateText } from "./http";
 
-export async function handleChat(body: any, env: Env): Promise<Response> {
+export async function handleChat(
+  body: any,
+  env: Env,
+  userId: string
+): Promise<Response> {
   const { dept_id, prompt, use_memory = true } = body;
 
   if (!dept_id) {
@@ -21,10 +25,8 @@ export async function handleChat(body: any, env: Env): Promise<Response> {
     return json({ ok: false, error: `不明な部署: ${dept_id}` }, 404);
   }
 
-  const pwHash = await hashPassword(body.password);
-
   // メモリ読み込み（履歴 + 今回の発話）
-  const history: Message[] = use_memory ? await getMemory(env, pwHash, dept_id) : [];
+  const history: Message[] = use_memory ? await getMemory(env, userId, dept_id) : [];
   const userMessage: Message = { role: "user", content: prompt };
   const messages = [...history, userMessage];
 
@@ -43,7 +45,7 @@ export async function handleChat(body: any, env: Env): Promise<Response> {
   // 成功時のみメモリに追記
   let memoryCount = history.length + 1;
   if (use_memory) {
-    const updated = await appendMemory(env, pwHash, dept_id, [
+    const updated = await appendMemory(env, userId, dept_id, [
       userMessage,
       { role: "assistant", content: result.text },
     ]);

@@ -18,7 +18,7 @@ export const ALLOWED_ORIGINS = [
 export function corsHeaders(origin: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     Vary: "Origin",
   };
   if (origin && ALLOWED_ORIGINS.includes(origin)) {

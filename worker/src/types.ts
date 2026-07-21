@@ -5,6 +5,8 @@ export interface Env {
   MEMORY: KVNamespace;
   // Secrets (wrangler secret put で設定)
   PASSWORD: string;
+  // KVキー導出用 HMAC 鍵（レート制限キー・セッションキーのハッシュ化に使用）
+  KEY_SALT: string;
   OPENAI_API_KEY: string;
   ANTHROPIC_API_KEY: string;
   // 将来追加用（任意）
