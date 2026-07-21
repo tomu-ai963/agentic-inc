@@ -228,7 +228,7 @@
         <div class="messages" id="messages"></div>
         <div class="composer">
           <div class="composer-row">
-            <textarea id="chatInput" placeholder="メッセージを入力（Enterで送信 / Shift+Enterで改行）"></textarea>
+            <textarea id="chatInput" placeholder="メッセージを入力..."></textarea>
             <button class="send-btn" id="chatSend" onclick="sendChat()">SEND</button>
           </div>
           <div class="composer-tools">
@@ -507,9 +507,12 @@
   function updateChatEnabled() {
     const loading = isHistoryLoading(currentDeptId);
     document.getElementById("chatSend").disabled = loading || sending;
+    // Enterの挙動は環境で変わるため、案内文も合わせる（P2-14）
     document.getElementById("chatInput").placeholder = loading
       ? "履歴を読み込み中..."
-      : "メッセージを入力（Enterで送信 / Shift+Enterで改行）";
+      : isTouchPointer()
+        ? "メッセージを入力（送信ボタンで送信）"
+        : "メッセージを入力（Enterで送信 / Shift+Enterで改行）";
   }
 
   function bubbleHtml(m) {
@@ -697,15 +700,23 @@
     if (e.target.matches('input[type="checkbox"]')) markChecked(e.target);
   });
 
-  // Enter送信（Shift+Enterで改行）
+  // Enterキーの扱い（P2-14）
+  // タッチ環境（pointer: coarse）では Enter を改行として使う。モバイルで
+  // Enter=送信のままだと複数行が入力できず、誤送信も起きやすいため。
+  // 送信は送信ボタンから行う。デスクトップは従来どおり Enter=送信 / Shift+Enter=改行。
+  // 判定は都度行う（外付けキーボードの接続など環境の変化に追従させるため）。
+  function isTouchPointer() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  }
+
   ["chatInput", "meetingInput", "hrInput"].forEach((id) => {
     document.getElementById(id).addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        if (id === "chatInput") sendChat();
-        else if (id === "meetingInput") sendMeeting();
-        else sendHr();
-      }
+      if (e.key !== "Enter" || e.shiftKey) return;
+      if (isTouchPointer()) return; // モバイル: 既定の改行動作に任せる
+      e.preventDefault();
+      if (id === "chatInput") sendChat();
+      else if (id === "meetingInput") sendMeeting();
+      else sendHr();
     });
   });
 
