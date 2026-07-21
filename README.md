@@ -4,8 +4,8 @@ AIで構成された仮想会社。ユーザーは「経営者」として各部
 
 - **フロントエンド**: GitHub Pages（静的HTML、`frontend/`）
 - **バックエンド**: Cloudflare Workers（TypeScript、`worker/`）
-- **会話メモリ**: Cloudflare KV（TTL 1時間）
-- **認証**: 共有パスワード方式（Worker Secret `PASSWORD`）
+- **会話メモリ**: Cloudflare KV（TTL 3日）
+- **認証**: 共有パスワード（Worker Secret `PASSWORD`）でセッショントークンを発行し、以降はトークン認証
 
 Phase 1 は Supabase 不使用。部署はコード内定数（テンプレ7部署）。
 
@@ -21,6 +21,8 @@ agentic-inc/
 └── worker/
     ├── src/
     │   ├── index.ts        # ルーティング・CORS・認証
+    │   ├── auth.ts         # セッショントークン発行/検証・KVキー導出(HMAC)
+    │   ├── ratelimit.ts    # 認証のIP単位レート制限
     │   ├── http.ts         # CORS / JSON ヘルパー
     │   ├── types.ts        # 型定義
     │   ├── departments.ts  # テンプレ部署定数
@@ -47,6 +49,7 @@ npx wrangler kv namespace create MEMORY
 
 # Secrets 設定
 npx wrangler secret put PASSWORD
+npx wrangler secret put KEY_SALT        # KVキー導出用HMAC鍵（例: openssl rand -hex 32）
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put ANTHROPIC_API_KEY
 
@@ -63,6 +66,8 @@ npm run deploy
 > 認証エンドポイントには IP 単位のレート制限（既定: 60秒あたり5回の失敗で一時ブロック）と
 > 失敗時の固定遅延を実装済みですが、これは総当たりの速度低下策であり、強力なパスワードの
 > 代替にはなりません。
+>
+> 最終ローテーション: 2026-07-21
 
 ## セットアップ（フロントエンド）
 
@@ -76,36 +81,48 @@ npm run deploy
 | Method | Path | 認証 | 説明 |
 |---|---|---|---|
 | GET | `/departments` | 不要 | 部署一覧（公開情報のみ） |
-| POST | `/chat` | 要 | 特定部署とチャット（メモリ付き） |
-| POST | `/meeting` | 要 | 複数部署へ並列送信（統合なし） |
-| POST | `/hr-assign` | 要 | 人事部AIが配属を提案 |
-| POST | `/reset-memory` | 要 | 会話メモリをリセット（`dept_id` 省略で全部署） |
+| POST | `/verify` | パスワード | パスワード照合とセッショントークン発行 |
+| POST | `/chat` | トークン | 特定部署とチャット（メモリ付き） |
+| POST | `/meeting` | トークン | 複数部署へ並列送信（統合なし） |
+| POST | `/hr-assign` | トークン | 人事部AIが配属を提案 |
+| POST | `/history` | トークン | 指定部署の会話履歴を取得 |
+| POST | `/reset-memory` | トークン | 会話メモリをリセット（`dept_id` 省略で全部署） |
 
-全 POST は body に `password` が必要。
+`/verify` にパスワードを渡してトークンを受け取り、以降は `Authorization: Bearer {token}`
+ヘッダーで認証する（body の `token` フィールドでも可）。トークンの有効期限は3日。
+平文パスワードを持ち回るのは `/verify` のみ。
 
 ### リクエスト例
 
 ```jsonc
+// POST /verify
+{ "password": "xxx" }
+// → { "ok": true, "token": "…64hex…", "expires_in": 259200 }
+
+// 以降は Authorization: Bearer {token} を付与し、body に password は含めない
 // POST /chat
-{ "password": "xxx", "dept_id": "engineering", "prompt": "...", "use_memory": true }
+{ "dept_id": "engineering", "prompt": "...", "use_memory": true }
 
 // POST /meeting
-{ "password": "xxx", "dept_ids": ["strategy", "engineering"], "prompt": "..." }
+{ "dept_ids": ["strategy", "engineering"], "prompt": "..." }
 
 // POST /hr-assign
-{ "password": "xxx", "role_description": "データ分析が得意なAIを採用したい" }
+{ "role_description": "データ分析が得意なAIを採用したい" }
+
+// POST /history
+{ "dept_id": "engineering" }
 
 // POST /reset-memory
-{ "password": "xxx", "dept_id": "engineering" }  // dept_id 省略で全部署
+{ "dept_id": "engineering" }  // dept_id 省略で全部署
 ```
 
 ---
 
 ## メモリ仕様
 
-- KVキー: `memory:{sha256(password)}:{dept_id}`
+- KVキー: `memory:{user_id}:{dept_id}`（`user_id` はセッションから解決。将来のテナント境界）
 - 値: `Message[]`（直近10メッセージ）
-- TTL: 1時間
+- TTL: 3日
 - `/chat` は AI 呼び出しが成功したときのみ user/assistant ペアを追記
 
 ---
