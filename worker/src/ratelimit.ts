@@ -1,11 +1,15 @@
 // 認証エンドポイントのレート制限・ブルートフォース対策
-// キー: ratelimit:{ip}  値: 失敗回数  TTL: ウィンドウ秒数
+// キー: ratelimit:{HMAC-SHA-256(KEY_SALT, ip)}  値: 失敗回数  TTL: ウィンドウ秒数
+//
+// KV キーに生 IP を使わず KEY_SALT による HMAC 導出値を使う（P1-4）。
+// KV キー一覧が漏れても IP を逆引きできない。
 //
 // 備考: Cloudflare Workers の Rate Limiting binding が使えるならそちらが望ましいが、
 // 本プロジェクトでは wrangler.toml にバインディングが無いため、既存の MEMORY KV を
 // 使った IP 単位カウンタ方式でフォールバックする。
 // バインディング導入時は isRateLimited を env.RATE_LIMITER.limit() 呼び出しに差し替える。
 import type { Env } from "./types";
+import { deriveKey } from "./auth";
 
 const RATE_LIMIT_MAX = 5; // 1ウィンドウあたりの認証失敗許容回数
 const RATE_LIMIT_WINDOW = 60; // ウィンドウ長（秒）
@@ -20,10 +24,14 @@ export function clientIp(request: Request): string {
   return request.headers.get("CF-Connecting-IP") || "unknown";
 }
 
+async function rateKey(env: Env, ip: string): Promise<string> {
+  return `ratelimit:${await deriveKey(env, ip)}`;
+}
+
 // 現在ブロック中か（失敗回数が上限に達しているか）を判定
 export async function isRateLimited(env: Env, ip: string): Promise<boolean> {
   const { value, metadata } = await env.MEMORY.getWithMetadata<RateMeta>(
-    `ratelimit:${ip}`,
+    await rateKey(env, ip),
     "text"
   );
   if (!value || !metadata) return false;
@@ -33,7 +41,7 @@ export async function isRateLimited(env: Env, ip: string): Promise<boolean> {
 
 // 認証失敗を記録（同一ウィンドウ内でカウントアップ、TTL は既存ウィンドウを維持）
 export async function recordAuthFailure(env: Env, ip: string): Promise<void> {
-  const key = `ratelimit:${ip}`;
+  const key = await rateKey(env, ip);
   const now = Date.now();
   const { value, metadata } = await env.MEMORY.getWithMetadata<RateMeta>(key, "text");
 
@@ -54,7 +62,7 @@ export async function recordAuthFailure(env: Env, ip: string): Promise<void> {
 
 // 認証成功時に失敗カウンタをクリア
 export async function clearAuthFailures(env: Env, ip: string): Promise<void> {
-  await env.MEMORY.delete(`ratelimit:${ip}`);
+  await env.MEMORY.delete(await rateKey(env, ip));
 }
 
 // 認証失敗時の固定遅延（タイミング攻撃・総当たりの速度低下）
