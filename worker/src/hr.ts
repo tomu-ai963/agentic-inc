@@ -2,14 +2,11 @@
 import type { Env } from "./types";
 import { getDepartment, TEMPLATE_DEPARTMENTS } from "./departments";
 import { callProvider } from "./providers";
-import { json, validateText } from "./http";
+import { json } from "./http";
+import type { HrAssignRequest } from "./validate";
 
-export async function handleHrAssign(body: any, env: Env): Promise<Response> {
-  const { role_description } = body;
-
-  // 入力バリデーション（コスト増幅攻撃対策）
-  const roleError = validateText(role_description, "role_description");
-  if (roleError) return roleError;
+export async function handleHrAssign(req: HrAssignRequest, env: Env): Promise<Response> {
+  const { role_description } = req;
 
   const hr = getDepartment("hr");
   if (!hr) {
@@ -23,13 +20,7 @@ export async function handleHrAssign(body: any, env: Env): Promise<Response> {
 
   const prompt = `以下は当社の既存部署一覧です。\n\n${deptList}\n\n採用したいAIの役割：「${role_description}」\n\nこの役割のAIを、上記の既存部署のどこに配属すべきか、または新しい部署を作るべきかを提案してください。理由も簡潔に添えてください。`;
 
-  const result = await callProvider(
-    env,
-    hr.provider,
-    hr.model,
-    [{ role: "user", content: prompt }],
-    hr.system_prompt
-  );
+  const result = await callProvider(env, hr, [{ role: "user", content: prompt }]);
 
   if (!result.ok) {
     return json({ ok: false, error: result.text }, 502);

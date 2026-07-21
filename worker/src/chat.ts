@@ -3,22 +3,15 @@ import type { Env, Message } from "./types";
 import { getDepartment } from "./departments";
 import { callProvider } from "./providers";
 import { appendMemory, getMemory } from "./memory";
-import { json, validateText } from "./http";
+import { json } from "./http";
+import type { ChatRequest } from "./validate";
 
 export async function handleChat(
-  body: any,
+  req: ChatRequest,
   env: Env,
   userId: string
 ): Promise<Response> {
-  const { dept_id, prompt, use_memory = true } = body;
-
-  if (!dept_id) {
-    return json({ ok: false, error: "dept_id が必要です" }, 400);
-  }
-
-  // 入力バリデーション（コスト増幅攻撃対策）
-  const promptError = validateText(prompt, "prompt");
-  if (promptError) return promptError;
+  const { dept_id, prompt, use_memory } = req;
 
   const dept = getDepartment(dept_id);
   if (!dept) {
@@ -30,13 +23,7 @@ export async function handleChat(
   const userMessage: Message = { role: "user", content: prompt };
   const messages = [...history, userMessage];
 
-  const result = await callProvider(
-    env,
-    dept.provider,
-    dept.model,
-    messages,
-    dept.system_prompt
-  );
+  const result = await callProvider(env, dept, messages);
 
   if (!result.ok) {
     return json({ ok: false, error: result.text, dept_id }, 502);

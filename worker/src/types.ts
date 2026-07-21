@@ -28,6 +28,8 @@ export interface Department {
   provider: string;
   model: string;
   system_prompt: string;
+  // 応答の最大トークン数。未指定なら providers.ts の既定値（1500）を使う。
+  max_tokens?: number;
 }
 
 // プロバイダー1回の呼び出し結果

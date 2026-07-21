@@ -9,6 +9,15 @@ import { handleHrAssign } from "./hr";
 import { getMemory, resetMemory } from "./memory";
 import { createSession, resolveSession, extractToken } from "./auth";
 import {
+  isPlainObject,
+  parseChatRequest,
+  parseMeetingRequest,
+  parseHrAssignRequest,
+  parseHistoryRequest,
+  parseResetMemoryRequest,
+  parseVerifyRequest,
+} from "./validate";
+import {
   clientIp,
   isRateLimited,
   recordAuthFailure,
@@ -31,10 +40,13 @@ export default {
 };
 
 // POST /verify — パスワード照合とセッショントークン発行（LLM 呼び出しなし）
-async function handleVerify(request: Request, body: any, env: Env): Promise<Response> {
-  if (!body.password) {
-    return json({ ok: false, error: "password が必要です" }, 400);
-  }
+async function handleVerify(
+  request: Request,
+  body: Record<string, unknown>,
+  env: Env
+): Promise<Response> {
+  const parsed = parseVerifyRequest(body);
+  if ("error" in parsed) return parsed.error;
 
   // ブルートフォース対策：IP 単位のレート制限
   const ip = clientIp(request);
@@ -45,7 +57,7 @@ async function handleVerify(request: Request, body: any, env: Env): Promise<Resp
     );
   }
 
-  if (body.password !== env.PASSWORD) {
+  if (parsed.value.password !== env.PASSWORD) {
     // 失敗を記録し、固定遅延を挟んでから返す（総当たりの速度を落とす）
     await recordAuthFailure(env, ip);
     await fixedDelay();
@@ -72,12 +84,17 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       return json({ ok: false, error: "Method Not Allowed" }, 405);
     }
 
-    let body: any;
+    let raw: unknown;
     try {
-      body = await request.json();
+      raw = await request.json();
     } catch {
       return json({ ok: false, error: "Invalid JSON" }, 400);
     }
+    // 配列・文字列・null などトップレベルがオブジェクトでないボディを弾く（P2-1）
+    if (!isPlainObject(raw)) {
+      return json({ ok: false, error: "リクエストボディが不正です" }, 400);
+    }
+    const body = raw;
 
     // ログイン（パスワード → セッショントークン発行）
     if (path === "/verify") {
@@ -98,22 +115,33 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       );
     }
 
+    // 各ハンドラには検証済みの型付き値だけを渡す（P2-1）
     switch (path) {
-      case "/chat":
-        return handleChat(body, env, userId);
-      case "/meeting":
-        return handleMeeting(body, env);
-      case "/hr-assign":
-        return handleHrAssign(body, env);
+      case "/chat": {
+        const parsed = parseChatRequest(body);
+        if ("error" in parsed) return parsed.error;
+        return handleChat(parsed.value, env, userId);
+      }
+      case "/meeting": {
+        const parsed = parseMeetingRequest(body);
+        if ("error" in parsed) return parsed.error;
+        return handleMeeting(parsed.value, env);
+      }
+      case "/hr-assign": {
+        const parsed = parseHrAssignRequest(body);
+        if ("error" in parsed) return parsed.error;
+        return handleHrAssign(parsed.value, env);
+      }
       case "/history": {
-        if (!body.dept_id) {
-          return json({ ok: false, error: "dept_id が必要です" }, 400);
-        }
-        const messages = await getMemory(env, userId, body.dept_id);
-        return json({ ok: true, dept_id: body.dept_id, messages });
+        const parsed = parseHistoryRequest(body);
+        if ("error" in parsed) return parsed.error;
+        const messages = await getMemory(env, userId, parsed.value.dept_id);
+        return json({ ok: true, dept_id: parsed.value.dept_id, messages });
       }
       case "/reset-memory": {
-        const cleared = await resetMemory(env, userId, body.dept_id);
+        const parsed = parseResetMemoryRequest(body);
+        if ("error" in parsed) return parsed.error;
+        const cleared = await resetMemory(env, userId, parsed.value.dept_id);
         return json({ ok: true, cleared });
       }
       default:
