@@ -27,6 +27,9 @@ export interface Department {
   color: string;
   provider: string;
   model: string;
+  // 一般公開してよい短い役割説明。人事部AIへ渡す部署一覧などに使う。
+  // system_prompt（内部の指示文）をプロンプトに載せないための代替（P2-8）。
+  description: string;
   system_prompt: string;
   // 応答の最大トークン数。未指定なら providers.ts の既定値（1500）を使う。
   max_tokens?: number;
