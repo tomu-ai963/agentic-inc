@@ -301,6 +301,11 @@
     setTimeout(() => { bar.style.opacity = "0"; bar.style.width = "0"; }, 300);
   }
 
+  // JSON以外が返ったとき用の汎用文言（原因不明の SyntaxError を見せない）
+  function unexpectedResponseMessage(status) {
+    return `サーバーから予期しない応答が返りました (HTTP ${status})。時間をおいて再度お試しください。`;
+  }
+
   async function api(path, body) {
     startLoad();
     try {
@@ -312,10 +317,21 @@
         },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
       // トークン無効・期限切れ → ログイン画面へ戻して再ログインさせる
+      // （本文がJSONでなくても確実に拾えるよう、パースより先に判定する）
       if (res.status === 401) { logout(); throw new Error("認証エラー"); }
-      return data;
+
+      // 5xx時のHTMLエラーページなど、JSON以外はパースせず汎用メッセージにする。
+      // Worker が返す {ok:false,error} 形式のエラー（400/404/502等）は
+      // 従来どおり呼び出し元に渡し、各画面で error を表示させる。
+      if (!(res.headers.get("Content-Type") || "").includes("application/json")) {
+        throw new Error(unexpectedResponseMessage(res.status));
+      }
+      try {
+        return await res.json();
+      } catch {
+        throw new Error(unexpectedResponseMessage(res.status));
+      }
     } finally {
       endLoad();
     }
@@ -340,7 +356,7 @@
     try {
       const res = await fetch(WORKER_URL + "/departments");
       const data = await res.json();
-      DEPARTMENTS = data.departments || [];
+      DEPARTMENTS = Array.isArray(data.departments) ? data.departments : [];
     } catch (e) {
       document.getElementById("deptList").innerHTML = '<div class="empty">接続失敗</div>';
       endLoad();
@@ -350,10 +366,22 @@
     renderSidebar();
     renderMeetingChecks();
     if (DEPARTMENTS.length) selectDept(DEPARTMENTS[0].id);
+    else showNoDepartments();
+  }
+
+  // 部署が1つも無い場合の表示（選択できる部署が無いので各ビューを空状態にする）
+  function showNoDepartments() {
+    document.getElementById("chatHead").innerHTML = "";
+    document.getElementById("messages").innerHTML =
+      '<div class="empty">部署が登録されていません。</div>';
   }
 
   function renderSidebar() {
     const el = document.getElementById("deptList");
+    if (!DEPARTMENTS.length) {
+      el.innerHTML = '<div class="empty">部署がありません</div>';
+      return;
+    }
     el.innerHTML = DEPARTMENTS.map((d) => `
       <div class="dept-item ${d.id === currentDeptId ? "active" : ""}" onclick="selectDept('${d.id}')">
         <span class="dot" style="background:${d.color}"></span>
@@ -375,11 +403,13 @@
 
   // ===== 執務室（チャット） =====
   function selectDept(id) {
+    // 存在しない部署IDが渡された場合（部署一覧が空・更新された等）は何もしない
+    const d = dept(id);
+    if (!d) return;
     currentDeptId = id;
     if (mode !== "chat") setMode("chat");
     closeSidebar();
     renderSidebar();
-    const d = dept(id);
     document.getElementById("chatHead").innerHTML = `
       <span class="ic">${d.icon}</span>
       <div class="meta">
@@ -478,16 +508,32 @@
   }
 
   async function resetCurrentMemory() {
-    if (!currentDeptId) return;
-    if (!confirm(dept(currentDeptId).name + " の記憶をリセットしますか？")) return;
-    await api("/reset-memory", { dept_id: currentDeptId });
-    localHistory[currentDeptId] = [];
-    renderMessages();
+    // 部署未選択・不明な部署IDのときは何もしない（dept() が undefined を返しうる）
+    const d = dept(currentDeptId);
+    if (!d) return;
+    if (!confirm(d.name + " の記憶をリセットしますか？")) return;
+
+    const deptId = currentDeptId; // 応答待ち中に部署が切り替わっても正しい部署を消す
+    try {
+      const data = await api("/reset-memory", { dept_id: deptId });
+      if (!data.ok) {
+        appendMessage({ role: "assistant", content: data.error || "記憶のリセットに失敗しました", error: true });
+        return;
+      }
+      localHistory[deptId] = [];
+      if (currentDeptId === deptId && mode === "chat") renderMessages();
+    } catch (e) {
+      appendMessage({ role: "assistant", content: "通信エラー: " + e.message, error: true });
+    }
   }
 
   // ===== 会議室 =====
   function renderMeetingChecks() {
     const el = document.getElementById("meetingChecks");
+    if (!DEPARTMENTS.length) {
+      el.innerHTML = '<div class="empty">招集できる部署がありません</div>';
+      return;
+    }
     el.innerHTML = DEPARTMENTS.map((d) => `
       <label class="check" id="chk-${d.id}">
         <input type="checkbox" value="${d.id}" onchange="toggleCheck('${d.id}')" />
