@@ -4,6 +4,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
 <title>Agentic Inc.</title>
+<!-- WORKER_URL は config.js で一元管理（index.html と共通） -->
+<script src="config.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@600;800&display=swap" rel="stylesheet" />
@@ -269,9 +271,8 @@
   </div>
 
 <script>
-  // ▼▼▼ index.html と同じ Worker URL に書き換える ▼▼▼
-  const WORKER_URL = "https://agentic-inc-worker.inverted-triangle-leef.workers.dev";
-  // ▲▲▲
+  // Worker の URL は config.js（window.WORKER_URL）で一元管理する
+  const WORKER_URL = window.WORKER_URL;
 
   // セッショントークン方式（P1-3）。平文パスワードは保持しない。
   const TOKEN = sessionStorage.getItem("agentic_token");
