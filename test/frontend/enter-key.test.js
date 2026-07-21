@@ -33,12 +33,26 @@ async function boot(pointer) {
 }
 
 // Enter 押下を再現し、既定動作が阻止されたか（＝送信扱いか）を返す
-function pressEnter(w, id, shift = false) {
-  const ev = new w.KeyboardEvent("keydown", {
-    key: "Enter", shiftKey: shift, bubbles: true, cancelable: true,
-  });
+function pressEnter(w, id, opts = {}) {
+  const { shift = false, isComposing = false, keyCode } = opts;
+  const init = { key: "Enter", shiftKey: shift, isComposing, bubbles: true, cancelable: true };
+  if (keyCode !== undefined) init.keyCode = keyCode;
+  const ev = new w.KeyboardEvent("keydown", init);
   w.document.getElementById(id).dispatchEvent(ev);
   return ev.defaultPrevented;
+}
+
+// 日本語入力の変換確定を再現する。
+// 実ブラウザでは「変換確定のEnter」は keydown(isComposing=true) → compositionend の順で、
+// 確定用のEnterに対して独立した keydown(isComposing=false) は発生しない。
+function pressEnterDuringComposition(w, id, text = "にほんご") {
+  const el = w.document.getElementById(id);
+  el.dispatchEvent(new w.CompositionEvent("compositionstart", { bubbles: true }));
+  el.value = text;
+  // 変換確定のEnter（この時点ではまだ変換中）
+  const prevented = pressEnter(w, id, { isComposing: true, keyCode: 229 });
+  el.dispatchEvent(new w.CompositionEvent("compositionend", { data: text, bubbles: true }));
+  return prevented;
 }
 
 async function run() {
@@ -56,7 +70,7 @@ async function run() {
 
     const before = bubbles(w).length;
     input.value = "改行テスト";
-    check("Shift+Enter では既定動作を抑止しない（＝改行）", pressEnter(w, "chatInput", true) === false);
+    check("Shift+Enter では既定動作を抑止しない（＝改行）", pressEnter(w, "chatInput", { shift: true }) === false);
     await sleep(400);
     check("Shift+Enter では送信されない", bubbles(w).length === before, JSON.stringify(bubbles(w)));
 
@@ -99,6 +113,57 @@ async function run() {
     await sleep(400);
     check("モバイルでも人事部はボタンから送信できる",
       mobile.document.getElementById("hrResult").textContent.includes("提案"));
+  }
+
+  section("IME変換確定のEnterで誤送信しない");
+  {
+    const { w, errors } = await boot("fine"); // デスクトップ＝本来Enterが送信になる環境
+    const input = w.document.getElementById("chatInput");
+
+    // 変換確定のEnter（compositionstart → keydown(isComposing) → compositionend）
+    const prevented = pressEnterDuringComposition(w, "chatInput", "にほんご");
+    await sleep(600);
+    check("変換確定のEnterでは既定動作を抑止しない（IMEに任せる）", prevented === false);
+    check("変換確定のEnterで送信されない", bubbles(w).length === 0, JSON.stringify(bubbles(w)));
+    check("入力内容が保持されている", input.value === "にほんご", input.value);
+
+    // 変換確定後、あらためて押したEnterは通常どおり送信になる
+    check("確定後のEnterは送信扱いになる", pressEnter(w, "chatInput") === true);
+    await sleep(600);
+    check("確定後のEnterで実際に送信される",
+      bubbles(w).includes("にほんご"), JSON.stringify(bubbles(w)));
+
+    // isComposing を持たない環境向けのフォールバック
+    const { w: w2 } = await boot("fine");
+    w2.document.getElementById("chatInput").value = "keyCode229";
+    check("keyCode 229 のみでも送信しない（旧環境の保険）",
+      pressEnter(w2, "chatInput", { keyCode: 229 }) === false);
+    await sleep(500);
+    check("keyCode 229 では送信されない", bubbles(w2).length === 0, JSON.stringify(bubbles(w2)));
+
+    check("JSエラーなし", errors.length === 0, errors.join(" | "));
+  }
+
+  section("IME変換確定: 会議室・人事部・モバイルでも同じ");
+  {
+    const { w: desktop } = await boot("fine");
+    check("デスクトップ: 会議室の変換確定Enterは抑止しない",
+      pressEnterDuringComposition(desktop, "meetingInput", "ぎだい") === false);
+    check("デスクトップ: 人事部の変換確定Enterは抑止しない",
+      pressEnterDuringComposition(desktop, "hrInput", "やくわり") === false);
+    await sleep(500);
+    check("会議室が誤送信されていない",
+      desktop.document.getElementById("meetingGrid").innerHTML.trim() === "",
+      desktop.document.getElementById("meetingGrid").innerHTML.slice(0, 120));
+    check("人事部が誤送信されていない",
+      desktop.document.getElementById("hrResult").innerHTML.trim() === "",
+      desktop.document.getElementById("hrResult").innerHTML.slice(0, 120));
+
+    const { w: mobile } = await boot("coarse");
+    check("モバイル: 変換確定Enterでも送信されない",
+      pressEnterDuringComposition(mobile, "chatInput", "にほんご") === false);
+    await sleep(500);
+    check("モバイル: 誤送信なし", bubbles(mobile).length === 0, JSON.stringify(bubbles(mobile)));
   }
 
   await new Promise((r) => server.close(r));

@@ -711,6 +711,10 @@
 
   ["chatInput", "meetingInput", "hrInput"].forEach((id) => {
     document.getElementById(id).addEventListener("keydown", (e) => {
+      // IME変換確定のEnterは「変換を確定する操作」であって送信の意思表示ではない。
+      // 送信も改行も起こさず、IMEに任せる（日本語入力での誤送信を防ぐ）。
+      // keyCode 229 は変換中を示す旧来のシグナルで、isComposing を持たない環境向けの保険。
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key !== "Enter" || e.shiftKey) return;
       if (isTouchPointer()) return; // モバイル: 既定の改行動作に任せる
       e.preventDefault();
