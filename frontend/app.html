@@ -339,6 +339,41 @@
 
   function dept(id) { return DEPARTMENTS.find((d) => d.id === id); }
 
+  // ===== 部署データのサニタイズ（P2-11）=====
+  // 現状の部署は Worker 側の固定値だが、Phase 2 で編集可能になると stored XSS の
+  // 入口になる。esc() は「テキストとして埋め込む」文脈しか守れず、CSS値や
+  // 要素IDに紛れ込む値までは守れないため、描画前に形式そのものを検証する。
+  const DEPT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;   // 要素IDやCSSセレクタに使うため厳格に
+  const COLOR_PATTERN = /^#[0-9A-Fa-f]{3,8}$/;       // 16進カラーのみ許可
+  const DEFAULT_COLOR = "#c084fc";
+
+  // 許可した形式でなければ既定色に落とす（CSSインジェクション対策）
+  function safeColor(c) {
+    return COLOR_PATTERN.test(String(c ?? "")) ? String(c) : DEFAULT_COLOR;
+  }
+
+  // 受け取った部署一覧を検証し、安全に描画できるものだけを返す
+  function sanitizeDepartments(list) {
+    const out = [];
+    for (const d of list) {
+      if (!d || typeof d !== "object") continue;
+      // id は要素ID・data属性・照合キーに使うので、形式が不正なら丸ごと捨てる
+      if (!DEPT_ID_PATTERN.test(String(d.id ?? ""))) {
+        console.warn("不正な部署IDのため表示から除外しました:", d && d.id);
+        continue;
+      }
+      out.push({
+        id: String(d.id),
+        name: String(d.name ?? ""),
+        icon: [...String(d.icon ?? "")].slice(0, 4).join(""), // 表示崩れ防止に長さを制限
+        color: safeColor(d.color),
+        provider: String(d.provider ?? ""),
+        model: String(d.model ?? ""),
+      });
+    }
+    return out;
+  }
+
   // ===== サイドバー（モバイルドロワー） =====
   function toggleSidebar() {
     const open = !document.getElementById("sidebar").classList.contains("open");
@@ -356,7 +391,7 @@
     try {
       const res = await fetch(WORKER_URL + "/departments");
       const data = await res.json();
-      DEPARTMENTS = Array.isArray(data.departments) ? data.departments : [];
+      DEPARTMENTS = sanitizeDepartments(Array.isArray(data.departments) ? data.departments : []);
     } catch (e) {
       document.getElementById("deptList").innerHTML = '<div class="empty">接続失敗</div>';
       endLoad();
@@ -382,10 +417,12 @@
       el.innerHTML = '<div class="empty">部署がありません</div>';
       return;
     }
+    // onclick に id を文字列連結すると JS 文字列の文脈になり esc() では守れない
+    // （属性値はHTMLデコード後にJSとして解釈されるため）。data属性＋委譲にする。
     el.innerHTML = DEPARTMENTS.map((d) => `
-      <div class="dept-item ${d.id === currentDeptId ? "active" : ""}" onclick="selectDept('${d.id}')">
-        <span class="dot" style="background:${d.color}"></span>
-        <span class="ic">${d.icon}</span>
+      <div class="dept-item ${d.id === currentDeptId ? "active" : ""}" data-dept-id="${esc(d.id)}">
+        <span class="dot" style="background:${esc(d.color)}"></span>
+        <span class="ic">${esc(d.icon)}</span>
         <span class="nm">${esc(d.name)}</span>
       </div>`).join("");
   }
@@ -411,9 +448,9 @@
     closeSidebar();
     renderSidebar();
     document.getElementById("chatHead").innerHTML = `
-      <span class="ic">${d.icon}</span>
+      <span class="ic">${esc(d.icon)}</span>
       <div class="meta">
-        <div class="nm" style="color:${d.color}">${esc(d.name)}</div>
+        <div class="nm" style="color:${esc(d.color)}">${esc(d.name)}</div>
         <div class="mdl">${esc(d.provider)} / ${esc(d.model)}</div>
       </div>`;
     renderMessages();
@@ -535,15 +572,14 @@
       return;
     }
     el.innerHTML = DEPARTMENTS.map((d) => `
-      <label class="check" id="chk-${d.id}">
-        <input type="checkbox" value="${d.id}" onchange="toggleCheck('${d.id}')" />
-        <span>${d.icon} ${esc(d.name)}</span>
+      <label class="check" id="chk-${esc(d.id)}">
+        <input type="checkbox" value="${esc(d.id)}" />
+        <span>${esc(d.icon)} ${esc(d.name)}</span>
       </label>`).join("");
   }
-  function toggleCheck(id) {
-    const label = document.getElementById("chk-" + id);
-    const cb = label.querySelector("input");
-    label.classList.toggle("on", cb.checked);
+  // チェック状態の見た目更新。イベント委譲で受けるため id 連結は不要。
+  function markChecked(cb) {
+    cb.closest(".check")?.classList.toggle("on", cb.checked);
   }
 
   async function sendMeeting() {
@@ -557,8 +593,8 @@
     const grid = document.getElementById("meetingGrid");
     // プレースホルダ表示
     grid.innerHTML = ids.map((id) => {
-      const d = dept(id);
-      return `<div class="mpanel"><div class="mpanel-head"><span>${d.icon}</span><span style="color:${d.color}">${esc(d.name)}</span></div><div class="mpanel-body" id="mp-${id}"><span class="spinner"></span> 回答待ち...</div></div>`;
+      const d = dept(id) || { icon: "", color: DEFAULT_COLOR, name: id };
+      return `<div class="mpanel"><div class="mpanel-head"><span>${esc(d.icon)}</span><span style="color:${esc(d.color)}">${esc(d.name)}</span></div><div class="mpanel-body" id="mp-${esc(id)}"><span class="spinner"></span> 回答待ち...</div></div>`;
     }).join("");
 
     try {
@@ -602,6 +638,16 @@
     sessionStorage.removeItem("agentic_pw"); // 旧方式の残骸も掃除
     location.href = "index.html";
   }
+
+  // 部署リスト・参加部署チェックはイベント委譲で受ける（P2-11）。
+  // 再描画で中身が入れ替わるため、親要素に一度だけ登録する。
+  document.getElementById("deptList").addEventListener("click", (e) => {
+    const item = e.target.closest(".dept-item");
+    if (item && item.dataset.deptId) selectDept(item.dataset.deptId);
+  });
+  document.getElementById("meetingChecks").addEventListener("change", (e) => {
+    if (e.target.matches('input[type="checkbox"]')) markChecked(e.target);
+  });
 
   // Enter送信（Shift+Enterで改行）
   ["chatInput", "meetingInput", "hrInput"].forEach((id) => {
