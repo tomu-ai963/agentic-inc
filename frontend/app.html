@@ -453,27 +453,62 @@
         <div class="nm" style="color:${esc(d.color)}">${esc(d.name)}</div>
         <div class="mdl">${esc(d.provider)} / ${esc(d.model)}</div>
       </div>`;
-    renderMessages();
+    // 先に取得を開始してから描画する（読み込み中の表示を正しく出すため）
     loadHistory(id);
+    renderMessages();
+    updateChatEnabled();
   }
 
   // KV上のサーバー側履歴を初回選択時に取得して表示に反映
   const historyLoaded = new Set();
-  async function loadHistory(id) {
-    if (historyLoaded.has(id)) return;
-    historyLoaded.add(id);
-    try {
-      const data = await api("/history", { dept_id: id });
-      if (data.ok && Array.isArray(data.messages) && data.messages.length) {
-        // ローカルに既に表示中の会話があれば（送信直後など）上書きしない
-        if (!(localHistory[id] || []).length) {
-          localHistory[id] = data.messages;
-          if (currentDeptId === id && mode === "chat") renderMessages();
+  // 取得中の Promise を部署ごとに保持する（P2-12）。
+  // 取得完了前に送信できてしまうと、遅れて届いたサーバー履歴が捨てられ
+  // 過去の会話が画面から消えるため、完了するまで送信を止める。
+  const historyPromises = {};
+
+  function isHistoryLoading(id) {
+    return !!historyPromises[id];
+  }
+
+  function loadHistory(id) {
+    if (historyLoaded.has(id)) return Promise.resolve();
+    if (historyPromises[id]) return historyPromises[id]; // 同じ部署の二重取得を防ぐ
+
+    const p = (async () => {
+      try {
+        const data = await api("/history", { dept_id: id });
+        if (data.ok && Array.isArray(data.messages) && data.messages.length) {
+          // 送信を止めている間は原則ここでローカルは空。
+          // 何らかの理由で先にローカルが埋まっていた場合は、サーバー履歴を
+          // 過去分として前に連結する（捨てずにマージする）。
+          const local = localHistory[id] || [];
+          localHistory[id] = local.length ? [...data.messages, ...local] : data.messages;
+        }
+        historyLoaded.add(id);
+      } catch (e) {
+        // 通信エラー時は取得済みにせず、次回選択で再試行する
+      } finally {
+        delete historyPromises[id];
+        if (currentDeptId === id && mode === "chat") {
+          renderMessages();
+          updateChatEnabled();
         }
       }
-    } catch (e) {
-      historyLoaded.delete(id); // 通信エラー時は次回選択で再試行
-    }
+    })();
+
+    historyPromises[id] = p;
+    updateChatEnabled();
+    return p;
+  }
+
+  // 履歴取得中・送信中は送信ボタンを無効化する
+  let sending = false;
+  function updateChatEnabled() {
+    const loading = isHistoryLoading(currentDeptId);
+    document.getElementById("chatSend").disabled = loading || sending;
+    document.getElementById("chatInput").placeholder = loading
+      ? "履歴を読み込み中..."
+      : "メッセージを入力（Enterで送信 / Shift+Enterで改行）";
   }
 
   function bubbleHtml(m) {
@@ -486,7 +521,9 @@
     const el = document.getElementById("messages");
     const hist = localHistory[currentDeptId] || [];
     if (!hist.length) {
-      el.innerHTML = '<div class="empty">この部署とまだ会話していません。</div>';
+      el.innerHTML = isHistoryLoading(currentDeptId)
+        ? '<div class="empty"><span class="spinner"></span> 履歴を読み込み中...</div>'
+        : '<div class="empty">この部署とまだ会話していません。</div>';
       return;
     }
     el.innerHTML = hist.map(bubbleHtml).join("");
@@ -516,12 +553,21 @@
     const input = document.getElementById("chatInput");
     const text = input.value.trim();
     if (!text || !currentDeptId) return;
-    const btn = document.getElementById("chatSend");
-    if (btn.disabled) return; // 送信中のEnter連打ガード
-    btn.disabled = true;
-    input.value = "";
+    if (sending) return; // 送信中のEnter連打ガード
 
     const deptId = currentDeptId; // 応答待ち中に部署が切り替わっても正しい部署へ積む
+
+    // サーバー履歴の取得が終わる前に送ると、遅れて届いた履歴が捨てられる（P2-12）。
+    // ボタンは無効化しているが、Enter送信の経路もあるためここでも待つ。
+    if (isHistoryLoading(deptId)) {
+      await historyPromises[deptId];
+      if (currentDeptId !== deptId) return; // 待っている間に部署が変わったら送らない
+    }
+
+    sending = true;
+    updateChatEnabled();
+    input.value = "";
+
     if (!localHistory[deptId]) localHistory[deptId] = [];
     const userMsg = { role: "user", content: text };
     localHistory[deptId].push(userMsg);
@@ -540,7 +586,8 @@
     localHistory[deptId].push(reply);
     removeChatPending();
     if (currentDeptId === deptId && mode === "chat") appendMessage(reply);
-    btn.disabled = false;
+    sending = false;
+    updateChatEnabled();
     input.focus();
   }
 

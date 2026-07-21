@@ -32,10 +32,15 @@ export async function handleChat(
   // 成功時のみメモリに追記
   let memoryCount = history.length + 1;
   if (use_memory) {
-    const updated = await appendMemory(env, userId, dept_id, [
-      userMessage,
-      { role: "assistant", content: result.text },
-    ]);
+    // history は LLM 呼び出し前に読んだ値。書き込み直前の再読み込みと比較して
+    // 並行更新を検知するための baseline として渡す（P2-2）。
+    const updated = await appendMemory(
+      env,
+      userId,
+      dept_id,
+      [userMessage, { role: "assistant", content: result.text }],
+      history
+    );
     memoryCount = updated.length;
   }
 
