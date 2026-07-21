@@ -273,8 +273,9 @@
   const WORKER_URL = "https://agentic-inc-worker.inverted-triangle-leef.workers.dev";
   // ▲▲▲
 
-  const PW = sessionStorage.getItem("agentic_pw");
-  if (!PW) location.href = "index.html";
+  // セッショントークン方式（P1-3）。平文パスワードは保持しない。
+  const TOKEN = sessionStorage.getItem("agentic_token");
+  if (!TOKEN) location.href = "index.html";
 
   let DEPARTMENTS = [];
   let currentDeptId = null;
@@ -305,10 +306,14 @@
     try {
       const res = await fetch(WORKER_URL + path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: PW, ...body }),
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + TOKEN,
+        },
+        body: JSON.stringify(body),
       });
       const data = await res.json();
+      // トークン無効・期限切れ → ログイン画面へ戻して再ログインさせる
       if (res.status === 401) { logout(); throw new Error("認証エラー"); }
       return data;
     } finally {
@@ -547,7 +552,8 @@
 
   // ===== 共通 =====
   function logout() {
-    sessionStorage.removeItem("agentic_pw");
+    sessionStorage.removeItem("agentic_token");
+    sessionStorage.removeItem("agentic_pw"); // 旧方式の残骸も掃除
     location.href = "index.html";
   }
 

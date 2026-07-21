@@ -108,14 +108,20 @@
     btn.disabled = true;
     btn.textContent = "確認中...";
 
-    // 認証専用エンドポイントは無いので、reset-memory(no-op相当) で password を検証する代わりに
-    // 軽量に hr-assign を使わず、保存して app 側で 401 を弾く方式。
-    // ここでは疎通＋パスワードを最小確認するため /chat へダミーを投げず、保存して遷移する。
+    // /verify でパスワードを照合し、発行されたセッショントークンだけを保持する。
+    // 平文パスワードは sessionStorage に保存しない（P1-3）。
     try {
-      // 疎通確認のみ（部署一覧は認証不要）
-      const res = await fetch(WORKER_URL + "/departments");
-      if (!res.ok) throw new Error("サーバーに接続できません");
-      sessionStorage.setItem("agentic_pw", pw.value);
+      const res = await fetch(WORKER_URL + "/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pw.value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) throw new Error("パスワードが違います");
+      if (res.status === 429) throw new Error("試行回数が多すぎます。しばらくしてから再度お試しください");
+      if (!res.ok || !data.token) throw new Error(data.error || "サーバーに接続できません");
+      sessionStorage.setItem("agentic_token", data.token);
+      sessionStorage.removeItem("agentic_pw"); // 旧方式の平文パスワードが残っていれば削除
       location.href = "app.html";
     } catch (e2) {
       err.textContent = "エラー: " + e2.message;
