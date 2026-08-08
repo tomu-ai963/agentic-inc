@@ -2,7 +2,7 @@
 // LLM Council の callOpenAI / callAnthropic パターンを継承し、
 // systemPrompt + 会話履歴(messages) を受け取れるよう拡張。
 import type { CallResult, Department, Env, Message } from "./types";
-import { getModel, modelsForProvider } from "./models";
+import { getModel, maxTokensParamFor, modelsForProvider } from "./models";
 
 // Department.max_tokens 未指定時の既定値。
 // thinking が既定で有効なモデル（claude-opus-5 等）は思考トークンも max_tokens に含まれるため、
@@ -71,17 +71,21 @@ async function callOpenAI(
   maxTokens: number
 ): Promise<CallResult> {
   try {
+    // 応答長のパラメータ名はモデルによって異なる（GPT-5系は max_completion_tokens）。
+    // どちらを使うかは models.ts のモデル定義が持つので、ここにモデルIDは列挙しない。
+    const body: Record<string, unknown> = {
+      model,
+      messages: [{ role: "system", content: systemPrompt }, ...messages],
+    };
+    body[maxTokensParamFor(model)] = maxTokens;
+
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "system", content: systemPrompt }, ...messages],
-        max_tokens: maxTokens,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const data = (await res.json()) as any;
@@ -130,11 +134,26 @@ async function callAnthropic(
     if (!res.ok) {
       return providerFailure("anthropic", model, res.status, data?.error?.message);
     }
-    const text = data?.content?.[0]?.text;
-    if (typeof text !== "string") {
-      return providerFailure("anthropic", model, res.status, "unexpected response shape");
+    // content は複数ブロックの配列で、順番も種類もモデルによって変わる。
+    // extended thinking が既定で有効なモデル（claude-sonnet-5 / claude-opus-5 等）は
+    // 先頭に type: "thinking" が入るため、位置ではなく type で判定する。
+    const blocks: any[] = Array.isArray(data?.content) ? data.content : [];
+    const textBlocks = blocks.filter(
+      (b) => b?.type === "text" && typeof b?.text === "string"
+    );
+    if (textBlocks.length === 0) {
+      // 形状不一致は原因追跡が難しいので、来たブロックの種類だけログに残す（本文は載せない）
+      const types = blocks
+        .map((b) => (typeof b?.type === "string" ? b.type : "?"))
+        .join(",");
+      return providerFailure(
+        "anthropic",
+        model,
+        res.status,
+        `unexpected response shape (blocks: ${types || "none"})`
+      );
     }
-    return { ok: true, text };
+    return { ok: true, text: textBlocks.map((b) => b.text).join("") };
   } catch (e: any) {
     if (isTimeout(e)) {
       console.warn("[provider] timeout", { provider: "anthropic", model });
@@ -176,9 +195,22 @@ async function callOpenRouter(
       // OpenRouter は上流プロバイダーのエラーも error.message に載せてくる
       return providerFailure("openrouter", model, res.status, data?.error?.message);
     }
-    const text = data?.choices?.[0]?.message?.content;
+    // OpenAI互換形式では推論内容は message.reasoning という別フィールドに入り、
+    // Anthropic のように content の中へ混ざらないので、content をそのまま読んでよい。
+    // （choices は n を指定していないため常に1件）
+    const message = data?.choices?.[0]?.message;
+    const text = message?.content;
     if (typeof text !== "string") {
-      return providerFailure("openrouter", model, res.status, "unexpected response shape");
+      // 将来 content の形が変わったときに一度で切り分けられるよう、
+      // 実際に来たキーと型だけログに残す（本文は載せない）
+      const keys =
+        message && typeof message === "object" ? Object.keys(message).join(",") : "none";
+      return providerFailure(
+        "openrouter",
+        model,
+        res.status,
+        `unexpected response shape (message keys: ${keys}, content type: ${typeof text})`
+      );
     }
     return { ok: true, text };
   } catch (e: any) {

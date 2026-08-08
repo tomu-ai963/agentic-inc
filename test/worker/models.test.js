@@ -10,11 +10,13 @@
 //   /v1/chat/completions      … OpenAI 直接
 //   /v1/messages              … Anthropic 直接
 //   /api/v1/chat/completions  … OpenRouter 経由
+const path = require("path");
 const { check, section, report } = require("../lib/check");
-const { createMockProvider } = require("./mock-provider");
+const { createMockProvider, THINKING_TEXT, TEXT_SUFFIX } = require("./mock-provider");
 const H = require("../lib/worker-harness");
 
 const PORT = 8797;
+const DEPARTMENTS_TS = path.join(H.WORKER_DIR, "src", "departments.ts");
 const OPENROUTER_PATH = "/api/v1/chat/completions";
 const OPENAI_PATH = "/v1/chat/completions";
 const ANTHROPIC_PATH = "/v1/messages";
@@ -51,6 +53,14 @@ async function run() {
   await mock.start();
 
   H.patchProviders(mock.base);
+  // 部署側の max_tokens 指定が、出し分け後のパラメータ名に載るかを見るため
+  // sales にだけ max_tokens を明示する（api.test.js と同じ手法）
+  H.patchFile(DEPARTMENTS_TS, (s) =>
+    s.replace(
+      /(id: "sales",[\s\S]*?model: "claude-sonnet-4-6",)/,
+      "$1\n    max_tokens: 256,"
+    )
+  );
 
   let worker;
   try {
@@ -150,6 +160,58 @@ async function run() {
       check("max_tokens に既定値4000が渡る", body.max_tokens === 4000, String(body.max_tokens));
     }
 
+    section("OpenAI: 応答長パラメータの出し分け（GPT-5系は max_completion_tokens）");
+    {
+      // GPT-5系は推論モデルで max_tokens を受け付けない。
+      // 本番で "Unsupported parameter: 'max_tokens' ... Use 'max_completion_tokens' instead." を確認済み。
+      for (const id of ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"]) {
+        mock.clear();
+        const r = await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: id });
+        const call = lastCall(mock);
+        const shape = JSON.stringify({
+          max_tokens: call.body.max_tokens,
+          max_completion_tokens: call.body.max_completion_tokens,
+        });
+        check(`${id}: OpenAI 直接の経路を通る`, call.url === OPENAI_PATH, call.url);
+        check(`${id}: max_completion_tokens を送る`, call.body.max_completion_tokens === 4000, shape);
+        check(`${id}: max_tokens は送らない`, call.body.max_tokens === undefined, shape);
+        check(`${id}: 応答は正常`, r.status === 200 && r.data.ok === true, JSON.stringify(r.data).slice(0, 120));
+      }
+
+      // GPT-4o系は従来どおり max_tokens（回帰防止）
+      for (const id of ["gpt-4o", "gpt-4o-mini"]) {
+        mock.clear();
+        await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: id });
+        const call = lastCall(mock);
+        const shape = JSON.stringify({
+          max_tokens: call.body.max_tokens,
+          max_completion_tokens: call.body.max_completion_tokens,
+        });
+        check(`${id}: max_tokens を送る`, call.body.max_tokens === 4000, shape);
+        check(`${id}: max_completion_tokens は送らない`, call.body.max_completion_tokens === undefined, shape);
+      }
+
+      // 他プロバイダーは max_tokens のまま（出し分けが波及していないこと）
+      mock.clear();
+      await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false });
+      check("Anthropic は max_tokens のまま",
+        lastCall(mock).body.max_tokens === 4000 && lastCall(mock).body.max_completion_tokens === undefined,
+        JSON.stringify(lastCall(mock).body).slice(0, 150));
+
+      mock.clear();
+      await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.5" });
+      check("OpenRouter は max_tokens のまま",
+        lastCall(mock).body.max_tokens === 4000 && lastCall(mock).body.max_completion_tokens === undefined,
+        JSON.stringify(lastCall(mock).body).slice(0, 150));
+
+      // 部署の max_tokens 指定も出し分け後のパラメータに載ること（sales は 256 指定）
+      mock.clear();
+      await post("/chat", { dept_id: "sales", prompt: "ping", use_memory: false, model: "gpt-5.5" });
+      check("部署指定の max_tokens も max_completion_tokens に載る",
+        lastCall(mock).body.max_completion_tokens === 256 && lastCall(mock).body.max_tokens === undefined,
+        JSON.stringify(lastCall(mock).body).slice(0, 150));
+    }
+
     section("モデル切り替え: 部署のプロバイダーを跨いで上書きできる");
     {
       // Anthropic 部署 → OpenRouter経由モデル
@@ -214,6 +276,70 @@ async function run() {
       const m = await post("/meeting", { dept_ids: ["strategy"], prompt: "x", model: "unknown-model" });
       check("/meeting でも 400 で弾く", m.status === 400, JSON.stringify(m.data));
       check("/meeting でもプロバイダーを呼ばない", mock.requests.length === 0);
+    }
+
+    section("Anthropic: thinking ブロックを含む応答のパース");
+    {
+      // claude-sonnet-5 / claude-opus-5 は extended thinking が既定で有効なため、
+      // content の先頭に type:"thinking" が入り text ブロックが複数に割れる。
+      // 位置決め打ちで content[0].text を読むと 200 なのに undefined になる（本番で発生）。
+      mock.setMode("thinking");
+      const r = await post("/chat", {
+        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5",
+      });
+      check("200 で成功する（thinking で落ちない）",
+        r.status === 200 && r.data.ok === true, JSON.stringify(r.data).slice(0, 200));
+      check("thinking の中身は応答に含まれない",
+        !String(r.data.text).includes(THINKING_TEXT), String(r.data.text).slice(0, 200));
+      check("text ブロックが連結される",
+        String(r.data.text).startsWith("MOCK-OK(") && String(r.data.text).endsWith(TEXT_SUFFIX),
+        String(r.data.text).slice(0, 200));
+      check("連結後もモデルIDが読み取れる",
+        String(r.data.text).includes("claude-sonnet-5"), String(r.data.text).slice(0, 200));
+
+      // 回帰防止: thinking なしの従来応答も従来どおり読める
+      mock.setMode("ok");
+      const plain = await post("/chat", {
+        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-4-6",
+      });
+      check("thinking なしの従来応答も読める",
+        plain.status === 200 && plain.data.ok === true &&
+        String(plain.data.text).startsWith("MOCK-OK("),
+        JSON.stringify(plain.data).slice(0, 200));
+      check("従来応答には連結の余分が付かない",
+        !String(plain.data.text).endsWith(TEXT_SUFFIX), String(plain.data.text).slice(0, 200));
+    }
+
+    section("Anthropic: text ブロックが1つも無い場合だけエラーにする");
+    {
+      mock.setMode("thinkingonly");
+      const r = await post("/chat", {
+        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5",
+      });
+      const s = JSON.stringify(r.data);
+      check("502 が返る", r.status === 502, s);
+      check("汎用文言になっている", String(r.data.error).includes("AIの呼び出しに失敗しました"), s);
+      check("thinking の中身が漏れない", !s.includes(THINKING_TEXT), s);
+      mock.setMode("ok");
+    }
+
+    section("OpenRouter: reasoning フィールドがあっても content を読める");
+    {
+      // OpenAI互換形式は推論内容が message.reasoning に入り content には混ざらないため、
+      // Anthropic と同種の位置決め打ち問題は起きない。その前提が崩れていないことを確認する。
+      mock.setMode("thinking");
+      for (const id of ["x-ai/grok-4.5", "google/gemini-3.1-pro-preview"]) {
+        const r = await post("/chat", {
+          dept_id: "engineering", prompt: "ping", use_memory: false, model: id,
+        });
+        check(`${id}: 成功する`, r.status === 200 && r.data.ok === true,
+          JSON.stringify(r.data).slice(0, 150));
+        check(`${id}: reasoning の中身は含まれない`,
+          !String(r.data.text).includes(THINKING_TEXT), String(r.data.text).slice(0, 150));
+        check(`${id}: content が読めている`,
+          String(r.data.text).includes(id), String(r.data.text).slice(0, 150));
+      }
+      mock.setMode("ok");
     }
 
     section("OpenRouter のエラーを生で返さない（P2-6 と同じ方針）");

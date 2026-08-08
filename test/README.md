@@ -37,7 +37,7 @@ node worker/memory.test.js
 | `frontend/model-picker.test.js` | モデル切り替え | `GET /models` からのドロップダウン描画、既定モデルの表示、既定のままなら `model` を送らないこと、選択が部署ごとに保持されること、`/models` 取得失敗時のフォールバック |
 | `worker/api.test.js` | P2-1/4/5/6/8, P0-1, P1-3/4 | 入力バリデーション、モデル検証、`max_tokens`、プロバイダーエラーの遮蔽、HRプロンプト、認証とレート制限 |
 | `worker/memory.test.js` | P2-2 / P2-3 | 並行送信時の競合検知ログ、`MEMORY_LIMIT` が奇数でも user 始まりに正規化されること |
-| `worker/models.test.js` | OpenRouter / モデル切り替え | `GET /models`、OpenRouter 経由の呼び出し（Grok / Mistral / Perplexity / Gemini）、部署デフォルトの上書き、未対応モデルの遮断、OpenRouter のエラー整形、既存の Anthropic / OpenAI 経路が変わっていないこと |
+| `worker/models.test.js` | OpenRouter / モデル切り替え / 応答パース | `GET /models`、OpenRouter 経由の呼び出し（Grok / Mistral / Perplexity / Gemini）、部署デフォルトの上書き、未対応モデルの遮断、GPT-5系の `max_completion_tokens` 出し分け、thinking ブロックを含む Anthropic 応答のパース、エラー整形、既存の Anthropic / OpenAI 経路が変わっていないこと |
 
 `lib/` は共通ヘルパー（アサーション、jsdom起動、Workerハーネス）です。
 

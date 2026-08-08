@@ -192,6 +192,16 @@ Anthropic / OpenAI はネイティブのモデルIDを使うため、両者が�
 プロバイダーごとの許可モデル一覧（宣言外モデルの呼び出しを弾く検証）・`GET /models`・
 `model` パラメータの検証はすべてこの配列から導出される。
 
+モデル固有のリクエスト差異も `MODELS` 側に持たせる方針にしてある。現状は `maxTokensParam` の1つ:
+
+```ts
+// OpenAI の推論モデル（GPT-5系）は max_tokens を受け付けず 400 を返す
+{ id: "gpt-5.5", ..., maxTokensParam: "max_completion_tokens" }
+```
+
+省略時は `max_tokens`。GPT-4o系・Anthropic・OpenRouter 経由はいずれも省略でよい。
+`providers.ts` 側にモデルIDを列挙しないため、モデルを追加してもこのファイルだけで完結する。
+
 ### モデル切り替えの使い方
 
 1. **部署ごとのデフォルト**: `worker/src/departments.ts` の `provider` / `model` がその部署の既定。

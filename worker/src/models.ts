@@ -6,6 +6,13 @@
 //   - GET /models  … フロントのモデル選択ドロップダウン
 // モデルを増やすときはこのファイルだけを編集すればよい。
 
+// 応答長の上限を指定するリクエストパラメータ名。
+// OpenAI の推論モデル（GPT-5系）は max_tokens を受け付けず、
+// max_completion_tokens を要求する（本番で 400 を確認済み・2026-08-08）:
+//   "Unsupported parameter: 'max_tokens' is not supported with this model.
+//    Use 'max_completion_tokens' instead."
+export type MaxTokensParam = "max_tokens" | "max_completion_tokens";
+
 export interface ModelInfo {
   // モデルID。/chat・/meeting の `model` で指定する値であり、
   // そのままプロバイダーへ渡すモデル名でもある。
@@ -17,6 +24,10 @@ export interface ModelInfo {
   vendor: string;
   // providers.ts の PROVIDERS のキー
   provider: string;
+  // 応答長の上限に使うパラメータ名。省略時は "max_tokens"。
+  // モデル固有の差異はここに持たせ、providers.ts 側にモデルIDを列挙しない
+  // （モデル追加時にこのファイルだけを触れば済むようにするため）。
+  maxTokensParam?: MaxTokensParam;
 }
 
 // OpenRouter 経由のモデルIDは OpenRouter 公式のモデル一覧
@@ -34,11 +45,37 @@ export const MODELS: ModelInfo[] = [
   // "Sol Pro" のような Pro 表記は ChatGPT 側のオプションであってAPIのモデルIDではない。
   // gpt-5.6-sol には gpt-5.6 というエイリアスもあるが、どの系統を指すかを明示するため
   // ここでは sol / terra / luna をそれぞれ並べる。
-  // 実キー投入時に GET /v1/models で最終確認すること。
-  { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", vendor: "OpenAI", provider: "openai" },
-  { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", vendor: "OpenAI", provider: "openai" },
-  { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", vendor: "OpenAI", provider: "openai" },
-  { id: "gpt-5.5", label: "GPT-5.5", vendor: "OpenAI", provider: "openai" },
+  //
+  // GPT-5系は推論モデルのため max_completion_tokens を使う（max_tokens は 400 になる）。
+  // GPT-4o系は従来どおり max_tokens（本番で動作確認済み）。
+  {
+    id: "gpt-5.6-sol",
+    label: "GPT-5.6 Sol",
+    vendor: "OpenAI",
+    provider: "openai",
+    maxTokensParam: "max_completion_tokens",
+  },
+  {
+    id: "gpt-5.6-terra",
+    label: "GPT-5.6 Terra",
+    vendor: "OpenAI",
+    provider: "openai",
+    maxTokensParam: "max_completion_tokens",
+  },
+  {
+    id: "gpt-5.6-luna",
+    label: "GPT-5.6 Luna",
+    vendor: "OpenAI",
+    provider: "openai",
+    maxTokensParam: "max_completion_tokens",
+  },
+  {
+    id: "gpt-5.5",
+    label: "GPT-5.5",
+    vendor: "OpenAI",
+    provider: "openai",
+    maxTokensParam: "max_completion_tokens",
+  },
   { id: "gpt-4o", label: "GPT-4o", vendor: "OpenAI", provider: "openai" },
   { id: "gpt-4o-mini", label: "GPT-4o mini", vendor: "OpenAI", provider: "openai" },
 
@@ -96,6 +133,11 @@ export function getModel(id: string): ModelInfo | undefined {
 // providers.ts の Provider.models（P2-4 の宣言リスト）がこれを使う。
 export function modelsForProvider(provider: string): string[] {
   return MODELS.filter((m) => m.provider === provider).map((m) => m.id);
+}
+
+// 応答長の上限に使うパラメータ名を引く。未定義・未知のIDは "max_tokens"（従来どおり）。
+export function maxTokensParamFor(id: string): MaxTokensParam {
+  return MODEL_BY_ID.get(id)?.maxTokensParam ?? "max_tokens";
 }
 
 // モデルIDから表示名を引く。未知のIDはそのまま返す（表示が消えないように）。
