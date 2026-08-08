@@ -2,7 +2,7 @@
 //
 //   P2-1 … 不正な型のリクエストボディが 400 で弾かれること
 //   P2-4 … 宣言されていないモデルはプロバイダーを呼ばずにエラーになること
-//   P2-5 … Department.max_tokens が反映され、未指定なら既定値1500になること
+//   P2-5 … Department.max_tokens が反映され、未指定なら既定値4000になること
 //   P2-6 … プロバイダー由来のエラー文言がユーザーに漏れないこと
 //   認証 … トークン必須・不正トークンは401・誤パスワードのレート制限
 const path = require("path");
@@ -92,8 +92,8 @@ async function run() {
     {
       mock.clear();
       await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false });
-      check("未指定の部署は既定値1500",
-        mock.requests.some((r) => r.body.max_tokens === 1500),
+      check("未指定の部署は既定値4000",
+        mock.requests.some((r) => r.body.max_tokens === 4000),
         JSON.stringify(mock.requests.map((r) => r.body.max_tokens)));
 
       mock.clear();

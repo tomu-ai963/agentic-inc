@@ -11,7 +11,7 @@ export async function handleChat(
   env: Env,
   userId: string
 ): Promise<Response> {
-  const { dept_id, prompt, use_memory } = req;
+  const { dept_id, prompt, use_memory, model } = req;
 
   const dept = getDepartment(dept_id);
   if (!dept) {
@@ -23,7 +23,8 @@ export async function handleChat(
   const userMessage: Message = { role: "user", content: prompt };
   const messages = [...history, userMessage];
 
-  const result = await callProvider(env, dept, messages);
+  // model 未指定なら部署のデフォルトモデルが使われる
+  const result = await callProvider(env, dept, messages, model);
 
   if (!result.ok) {
     return json({ ok: false, error: result.text, dept_id }, 502);
@@ -44,5 +45,11 @@ export async function handleChat(
     memoryCount = updated.length;
   }
 
-  return json({ ok: true, text: result.text, dept_id, memory_count: memoryCount });
+  return json({
+    ok: true,
+    text: result.text,
+    dept_id,
+    model: model ?? dept.model, // 実際に使われたモデル（フロントの表示確認用）
+    memory_count: memoryCount,
+  });
 }

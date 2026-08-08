@@ -6,14 +6,15 @@ import { json } from "./http";
 import type { MeetingRequest } from "./validate";
 
 export async function handleMeeting(req: MeetingRequest, env: Env): Promise<Response> {
-  const { dept_ids, prompt } = req;
+  const { dept_ids, prompt, model } = req;
 
   // 各部署へ並列呼び出し（1つ落ちても他は返す）
+  // model を指定した場合は全参加部署がそのモデルで回答する（未指定なら各部署のデフォルト）
   const settled = await Promise.allSettled(
     dept_ids.map(async (id): Promise<CallResult> => {
       const dept = getDepartment(id);
       if (!dept) return { ok: false, text: `不明な部署: ${id}` };
-      return callProvider(env, dept, [{ role: "user", content: prompt }]);
+      return callProvider(env, dept, [{ role: "user", content: prompt }], model);
     })
   );
 

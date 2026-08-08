@@ -4,6 +4,11 @@ node_modules/
 # Wrangler 設定（KV ID等を含むため非公開）
 worker/wrangler.toml
 
+# ローカル開発用のSecret（APIキー等）。絶対にコミットしない。
+# wrangler dev が worker/.dev.vars を自動で読み込む。
+.dev.vars
+.dev.vars.*
+
 # Wrangler キャッシュ・ビルド成果物
 .wrangler/
 worker/dist/

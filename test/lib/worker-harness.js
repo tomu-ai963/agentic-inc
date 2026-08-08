@@ -24,6 +24,7 @@ const MANIFEST = path.join(BACKUP_DIR, "manifest.json");
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 function readManifest() {
   try { return JSON.parse(fs.readFileSync(MANIFEST, "utf8")); } catch { return {}; }
@@ -64,11 +65,16 @@ function patchFile(absPath, replacer) {
   fs.writeFileSync(absPath, patched);
 }
 
-// providers.ts のプロバイダーURLをモックへ差し替える
+// providers.ts のプロバイダーURLをモックへ差し替える。
+// パスはプロバイダーごとに変えてあり、どの経路を通ったかをモック側で判別できる:
+//   /v1/chat/completions      … OpenAI 直接
+//   /v1/messages              … Anthropic 直接
+//   /api/v1/chat/completions  … OpenRouter 経由
 function patchProviders(mockBase) {
   patchFile(PROVIDERS, (s) =>
     s.replace(OPENAI_URL, `${mockBase}/v1/chat/completions`)
      .replace(ANTHROPIC_URL, `${mockBase}/v1/messages`)
+     .replace(OPENROUTER_URL, `${mockBase}/api/v1/chat/completions`)
   );
 }
 
@@ -82,7 +88,7 @@ function restoreAll() {
   fs.rmSync(BACKUP_DIR, { recursive: true, force: true });
 
   const now = fs.readFileSync(PROVIDERS, "utf8");
-  if (!now.includes(OPENAI_URL) || !now.includes(ANTHROPIC_URL)) {
+  if (!now.includes(OPENAI_URL) || !now.includes(ANTHROPIC_URL) || !now.includes(OPENROUTER_URL)) {
     console.error("!! providers.ts の復元に失敗しました。git checkout worker/src/ を実行してください");
   }
 }
@@ -98,6 +104,7 @@ async function startWorker(port, extraVars = {}) {
     KEY_SALT: `test-salt-${process.pid}-${Date.now()}`,
     OPENAI_API_KEY: "mock-key",
     ANTHROPIC_API_KEY: "mock-key",
+    OPENROUTER_API_KEY: "mock-key",
     ...extraVars,
   };
   const args = ["wrangler", "dev", "--port", String(port)];

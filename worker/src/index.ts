@@ -3,6 +3,7 @@
 import type { Env } from "./types";
 import { corsHeaders, withCors, json } from "./http";
 import { publicDepartments } from "./departments";
+import { publicModels } from "./models";
 import { handleChat } from "./chat";
 import { handleMeeting } from "./meeting";
 import { handleHrAssign } from "./hr";
@@ -77,6 +78,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     // 認証不要：部署一覧
     if (request.method === "GET" && path === "/departments") {
       return json({ ok: true, departments: publicDepartments() });
+    }
+
+    // 認証不要：対応モデル一覧（/departments と同じく公開情報のみ）
+    if (request.method === "GET" && path === "/models") {
+      return json({ ok: true, models: publicModels() });
     }
 
     // ここから先は POST のみ

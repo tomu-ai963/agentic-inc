@@ -1,5 +1,6 @@
 // テンプレート部署定義（Phase 1：コード内定数）
 import type { Department } from "./types";
+import { modelLabel } from "./models";
 
 export const TEMPLATE_DEPARTMENTS: Department[] = [
   {
@@ -85,7 +86,9 @@ export function getDepartment(id: string): Department | undefined {
   return TEMPLATE_DEPARTMENTS.find((d) => d.id === id);
 }
 
-// フロントへ返す公開情報（system_prompt は除外）
+// フロントへ返す公開情報（system_prompt は除外）。
+// model は部署のデフォルトモデル。表示名（model_label）も添えて、
+// フロント側が models.ts の一覧を引き直さなくても既定モデルを表示できるようにする。
 export function publicDepartments() {
   return TEMPLATE_DEPARTMENTS.map(({ id, name, icon, color, provider, model }) => ({
     id,
@@ -94,5 +97,6 @@ export function publicDepartments() {
     color,
     provider,
     model,
+    model_label: modelLabel(model),
   }));
 }

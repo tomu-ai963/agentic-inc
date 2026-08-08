@@ -8,6 +8,7 @@
 // ハンドラ側で any を触らなくてよい。
 // 文字数・件数の上限（コスト増幅攻撃対策・P0-2）もここに集約する。
 import { json } from "./http";
+import { getModel } from "./models";
 
 // prompt / role_description の最大文字数
 export const MAX_TEXT_LENGTH = 8000;
@@ -23,11 +24,15 @@ export interface ChatRequest {
   dept_id: string;
   prompt: string;
   use_memory: boolean;
+  // 省略時は部署のデフォルトモデルを使う
+  model?: string;
 }
 
 export interface MeetingRequest {
   dept_ids: string[];
   prompt: string;
+  // 省略時は各部署のデフォルトモデルを使う
+  model?: string;
 }
 
 export interface HrAssignRequest {
@@ -77,6 +82,19 @@ function validateId(value: unknown, field: string): Response | null {
   return null;
 }
 
+// model（任意）を検証する。指定された場合のみ、対応モデル一覧に載っているIDかを確認する。
+// 未対応IDをここで弾くことで、部署設定由来でない利用者入力がプロバイダーに届かないようにする。
+function validateModel(model: unknown): Parsed<string | undefined> {
+  if (model === undefined) return { value: undefined };
+  if (typeof model !== "string" || model.trim().length === 0) {
+    return { error: badRequest("model は文字列で指定してください") };
+  }
+  if (!getModel(model)) {
+    return { error: badRequest("指定されたモデルには対応していません") };
+  }
+  return { value: model };
+}
+
 // dept_ids を検証し、重複排除した配列を返す。
 function validateDeptIds(deptIds: unknown): Parsed<string[]> {
   if (!Array.isArray(deptIds) || deptIds.length === 0) {
@@ -106,11 +124,15 @@ export function parseChatRequest(body: Record<string, unknown>): Parsed<ChatRequ
     return { error: badRequest("use_memory は true / false で指定してください") };
   }
 
+  const model = validateModel(body.model);
+  if ("error" in model) return { error: model.error };
+
   return {
     value: {
       dept_id: body.dept_id as string,
       prompt: body.prompt as string,
       use_memory: body.use_memory === undefined ? true : (body.use_memory as boolean),
+      model: model.value,
     },
   };
 }
@@ -122,7 +144,10 @@ export function parseMeetingRequest(body: Record<string, unknown>): Parsed<Meeti
   const ids = validateDeptIds(body.dept_ids);
   if ("error" in ids) return { error: ids.error };
 
-  return { value: { dept_ids: ids.value, prompt: body.prompt as string } };
+  const model = validateModel(body.model);
+  if ("error" in model) return { error: model.error };
+
+  return { value: { dept_ids: ids.value, prompt: body.prompt as string, model: model.value } };
 }
 
 export function parseHrAssignRequest(body: Record<string, unknown>): Parsed<HrAssignRequest> {

@@ -2,9 +2,13 @@
 // LLM Council の callOpenAI / callAnthropic パターンを継承し、
 // systemPrompt + 会話履歴(messages) を受け取れるよう拡張。
 import type { CallResult, Department, Env, Message } from "./types";
+import { getModel, modelsForProvider } from "./models";
 
-// Department.max_tokens 未指定時の既定値
-const DEFAULT_MAX_TOKENS = 1500;
+// Department.max_tokens 未指定時の既定値。
+// thinking が既定で有効なモデル（claude-opus-5 等）は思考トークンも max_tokens に含まれるため、
+// 1500 だと本文が途中で切れることがある。max_tokens は上限であって予約ではなく、
+// 課金は実際に生成された分だけなので、余裕を持たせても他モデルのコストには影響しない。
+const DEFAULT_MAX_TOKENS = 4000;
 
 // プロバイダー1回の呼び出しに許容する最大時間。
 // これが無いと応答の無いプロバイダーに Worker の実行時間上限まで吊るされ、
@@ -20,7 +24,6 @@ export const ERROR_TEXT = {
   disabledProvider: "エラー: この部署のAIは現在利用できません",
   unknownModel: "エラー: 部署の設定が正しくありません（モデル未対応）",
   missingApiKey: "エラー: この部署のAIは現在利用できません（APIキー未設定）",
-  notImplemented: "エラー: このプロバイダーはPhase 1では未対応です",
 } as const;
 
 // AbortSignal.timeout() による中断かを判定する。
@@ -141,50 +144,119 @@ async function callAnthropic(
   }
 }
 
-// 未対応プロバイダー用のスタブ
-async function notImplemented(): Promise<CallResult> {
-  return { ok: false, text: ERROR_TEXT.notImplemented };
+// OpenRouter 経由の共通呼び出し。
+//
+// OpenRouter は OpenAI 互換のリクエスト/レスポンス形式なので、エンドポイントと鍵を差し替えれば
+// modelId を渡すだけで Grok / Mistral / Perplexity / Gemini を同じ経路で呼べる。
+// 引数の並びは Provider.call と揃えてあり、PROVIDERS へそのまま差し込める。
+// タイムアウト・エラー整形は他プロバイダーと同じ方針（汎用文言のみ返し、詳細はログ）。
+async function callOpenRouter(
+  model: string,
+  messages: Message[],
+  systemPrompt: string,
+  apiKey: string,
+  maxTokens: number
+): Promise<CallResult> {
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "system", content: systemPrompt }, ...messages],
+        max_tokens: maxTokens,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const data = (await res.json()) as any;
+    if (!res.ok) {
+      // OpenRouter は上流プロバイダーのエラーも error.message に載せてくる
+      return providerFailure("openrouter", model, res.status, data?.error?.message);
+    }
+    const text = data?.choices?.[0]?.message?.content;
+    if (typeof text !== "string") {
+      return providerFailure("openrouter", model, res.status, "unexpected response shape");
+    }
+    return { ok: true, text };
+  } catch (e: any) {
+    if (isTimeout(e)) {
+      console.warn("[provider] timeout", { provider: "openrouter", model });
+      return { ok: false, text: ERROR_TEXT.timeout };
+    }
+    return providerFailure("openrouter", model, null, e?.message);
+  }
 }
 
+// models は models.ts から導出する（宣言リストの二重管理を避ける・P2-4）。
 export const PROVIDERS: Record<string, Provider> = {
   openai: {
-    models: ["gpt-4o", "gpt-4o-mini"],
+    models: modelsForProvider("openai"),
     enabled: true,
     keyField: "OPENAI_API_KEY",
     call: callOpenAI,
   },
   anthropic: {
-    models: ["claude-sonnet-4-6", "claude-haiku-4-5"],
+    models: modelsForProvider("anthropic"),
     enabled: true,
     keyField: "ANTHROPIC_API_KEY",
     call: callAnthropic,
   },
-  // 将来追加用（enabled: false、APIキー追加で有効化）
-  grok: { models: ["grok-3"], enabled: false, keyField: "GROK_API_KEY", call: notImplemented },
+  // ここから下は OpenRouter 経由。プロバイダーは分けたまま（部署設定・表示の単位になる）、
+  // 呼び出し関数とAPIキーだけを共通化している。
+  grok: {
+    models: modelsForProvider("grok"),
+    enabled: true,
+    keyField: "OPENROUTER_API_KEY",
+    call: callOpenRouter,
+  },
   mistral: {
-    models: ["mistral-large"],
-    enabled: false,
-    keyField: "MISTRAL_API_KEY",
-    call: notImplemented,
+    models: modelsForProvider("mistral"),
+    enabled: true,
+    keyField: "OPENROUTER_API_KEY",
+    call: callOpenRouter,
   },
   perplexity: {
-    models: ["sonar-pro"],
-    enabled: false,
-    keyField: "PERPLEXITY_API_KEY",
-    call: notImplemented,
+    models: modelsForProvider("perplexity"),
+    enabled: true,
+    keyField: "OPENROUTER_API_KEY",
+    call: callOpenRouter,
+  },
+  gemini: {
+    models: modelsForProvider("gemini"),
+    enabled: true,
+    keyField: "OPENROUTER_API_KEY",
+    call: callOpenRouter,
   },
 };
 
 // プロバイダー経由でAIを呼ぶ統一エントリポイント。
 // 部署定義（provider / model / system_prompt / max_tokens）をそのまま受け取る。
-// provider・model は利用者入力ではなく部署設定由来なので、ここでの不一致は設定不備。
+//
+// requestedModel を渡すと、部署のデフォルトモデルをそのリクエストだけ上書きする。
+// 値は models.ts のカタログで解決するため、部署の provider とは違うプロバイダーにも切り替わる。
+// provider・model は（上書き時も）カタログ由来なので、ここでの不一致は設定不備。
 // ユーザーには汎用文言を返し、詳細はログに残す。
 export async function callProvider(
   env: Env,
   dept: Department,
-  messages: Message[]
+  messages: Message[],
+  requestedModel?: string
 ): Promise<CallResult> {
-  const { provider, model } = dept;
+  let { provider, model } = dept;
+
+  if (requestedModel) {
+    const info = getModel(requestedModel);
+    if (!info) {
+      // validate.ts で弾いているはずの経路。ここに来たらカタログとの不整合。
+      console.error("[provider] unknown model requested", { dept: dept.id, requestedModel });
+      return { ok: false, text: ERROR_TEXT.unknownModel };
+    }
+    provider = info.provider;
+    model = info.id;
+  }
 
   const p = PROVIDERS[provider];
   if (!p) {

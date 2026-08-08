@@ -101,11 +101,22 @@
   /* ===== チャット ===== */
   .chat-head {
     padding: 14px 20px; border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0;
   }
+  .chat-head-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .chat-head .ic { font-size: 20px; }
   .chat-head .meta .nm { font-family: "Syne", sans-serif; font-weight: 600; font-size: 15px; }
   .chat-head .meta .mdl { font-size: 11px; color: var(--muted); }
+
+  /* モデル選択（部署ごとの既定モデルを上書きする） */
+  .model-pick { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .model-pick label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .model-pick select {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    font-family: inherit; font-size: 12px; padding: 6px 8px; border-radius: 8px;
+    max-width: 220px; cursor: pointer; outline: none;
+  }
+  .model-pick select:focus { border-color: var(--accent); }
 
   .messages { flex: 1; overflow-y: auto; padding: 22px 20px; display: flex; flex-direction: column; gap: 14px; }
   .bubble { max-width: 78%; padding: 12px 15px; border-radius: 14px; font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
@@ -189,6 +200,8 @@
     .sidebar-backdrop.show { display: block; }
 
     .chat-head { padding: 12px; }
+    .model-pick label { display: none; }
+    .model-pick select { max-width: 130px; }
     .messages { padding: 16px 12px; }
     .bubble { max-width: 88%; }
     .composer { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
@@ -224,7 +237,13 @@
     <div class="main">
       <!-- ===== 執務室（チャット） ===== -->
       <div id="chatView" class="panel-view">
-        <div class="chat-head" id="chatHead"></div>
+        <div class="chat-head">
+          <div class="chat-head-main" id="chatHead"></div>
+          <div class="model-pick hidden" id="modelPick">
+            <label for="modelSelect">モデル</label>
+            <select id="modelSelect" aria-label="使用するモデル"></select>
+          </div>
+        </div>
         <div class="messages" id="messages"></div>
         <div class="composer">
           <div class="composer-row">
@@ -370,9 +389,79 @@
         color: safeColor(d.color),
         provider: String(d.provider ?? ""),
         model: String(d.model ?? ""),
+        // 既定モデルの表示名。未提供なら model をそのまま見せる
+        model_label: String(d.model_label ?? d.model ?? ""),
       });
     }
     return out;
+  }
+
+  // ===== モデル一覧（GET /models）=====
+  // 取得できなくてもチャットは動く（ドロップダウンが出ず、部署の既定モデルのまま）。
+  // /departments と同じく認証不要なので api() ではなく素の fetch を使う
+  // （401でのログアウト処理を巻き込まないため）。
+  let MODELS = [];
+  // 部署ごとに選択中のモデルID。未選択の部署は部署の既定モデルを使う。
+  const selectedModel = {};
+
+  // 部署データと同じ方針で、描画前に形式を検証する（P2-11）
+  function sanitizeModels(list) {
+    const out = [];
+    for (const m of list) {
+      if (!m || typeof m !== "object") continue;
+      const id = String(m.id ?? "");
+      if (!id) continue;
+      out.push({
+        id,
+        label: String(m.label ?? id),
+        vendor: String(m.vendor ?? ""),
+        provider: String(m.provider ?? ""),
+      });
+    }
+    return out;
+  }
+
+  async function loadModels() {
+    try {
+      const res = await fetch(WORKER_URL + "/models");
+      const data = await res.json();
+      MODELS = sanitizeModels(Array.isArray(data.models) ? data.models : []);
+    } catch (e) {
+      MODELS = []; // 取得失敗時はドロップダウンを出さない
+    }
+  }
+
+  // 現在の部署のモデル選択を描画する。既定モデルには「（既定）」を付ける。
+  function renderModelPicker(d) {
+    const wrap = document.getElementById("modelPick");
+    const sel = document.getElementById("modelSelect");
+    if (!MODELS.length) {
+      wrap.classList.add("hidden");
+      sel.innerHTML = "";
+      return;
+    }
+    wrap.classList.remove("hidden");
+
+    const current = selectedModel[d.id] || d.model;
+
+    // ベンダー（Claude / OpenAI / Grok ...）ごとにグループ化する
+    const groups = [];
+    for (const m of MODELS) {
+      let g = groups.find((x) => x.vendor === m.vendor);
+      if (!g) { g = { vendor: m.vendor, items: [] }; groups.push(g); }
+      g.items.push(m);
+    }
+
+    sel.innerHTML = groups.map((g) => `
+      <optgroup label="${esc(g.vendor)}">
+        ${g.items.map((m) => `<option value="${esc(m.id)}"${m.id === current ? " selected" : ""}>${esc(m.label)}${m.id === d.model ? "（既定）" : ""}</option>`).join("")}
+      </optgroup>`).join("");
+
+    // 部署の既定モデルが一覧に無い場合でも、現在値が消えないよう先頭に足す
+    if (!MODELS.some((m) => m.id === current)) {
+      sel.insertAdjacentHTML("afterbegin",
+        `<option value="${esc(current)}" selected>${esc(d.model_label || current)}（既定）</option>`);
+    }
   }
 
   // ===== サイドバー（モバイルドロワー） =====
@@ -398,6 +487,8 @@
       endLoad();
       return;
     }
+    // モデル一覧は取れなくても続行する（既定モデルでのチャットは可能）
+    await loadModels();
     endLoad();
     renderSidebar();
     renderMeetingChecks();
@@ -408,6 +499,7 @@
   // 部署が1つも無い場合の表示（選択できる部署が無いので各ビューを空状態にする）
   function showNoDepartments() {
     document.getElementById("chatHead").innerHTML = "";
+    document.getElementById("modelPick").classList.add("hidden");
     document.getElementById("messages").innerHTML =
       '<div class="empty">部署が登録されていません。</div>';
   }
@@ -452,8 +544,9 @@
       <span class="ic">${esc(d.icon)}</span>
       <div class="meta">
         <div class="nm" style="color:${esc(d.color)}">${esc(d.name)}</div>
-        <div class="mdl">${esc(d.provider)} / ${esc(d.model)}</div>
+        <div class="mdl">${esc(d.provider)} / ${esc(d.model_label || d.model)}</div>
       </div>`;
+    renderModelPicker(d);
     // 先に取得を開始してから描画する（読み込み中の表示を正しく出すため）
     loadHistory(id);
     renderMessages();
@@ -578,9 +671,15 @@
     appendMessage(userMsg);
     showChatPending();
 
+    // 既定モデルのままなら model は送らない（従来どおりのリクエストを保つ）
+    const body = { dept_id: deptId, prompt: text, use_memory: true };
+    const chosen = selectedModel[deptId];
+    const d = dept(deptId);
+    if (chosen && d && chosen !== d.model) body.model = chosen;
+
     let reply;
     try {
-      const data = await api("/chat", { dept_id: deptId, prompt: text, use_memory: true });
+      const data = await api("/chat", body);
       reply = data.ok
         ? { role: "assistant", content: data.text }
         : { role: "assistant", content: data.error || "エラー", error: true };
@@ -698,6 +797,10 @@
   });
   document.getElementById("meetingChecks").addEventListener("change", (e) => {
     if (e.target.matches('input[type="checkbox"]')) markChecked(e.target);
+  });
+  // モデル選択は部署ごとに覚えておき、次にその部署を開いたときも維持する
+  document.getElementById("modelSelect").addEventListener("change", (e) => {
+    if (currentDeptId) selectedModel[currentDeptId] = e.target.value;
   });
 
   // Enterキーの扱い（P2-14）
