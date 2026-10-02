@@ -73,7 +73,7 @@ async function open(page, before) {
 async function run() {
   // frontend をコピーし、config.js だけ検証用URLに書き換える
   fs.mkdirSync(SITE, { recursive: true });
-  for (const f of ["index.html", "app.html", "config.js"]) {
+  for (const f of ["index.html", "app.html", "config.js", "register-sw.js"]) {
     fs.copyFileSync(path.join(FRONTEND_DIR, f), path.join(SITE, f));
   }
   const cfgPath = path.join(SITE, "config.js");

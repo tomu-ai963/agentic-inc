@@ -93,8 +93,9 @@ async function run() {
     // 検知しきれない。要素・属性が生成されていないことを構造的に確認する。
     check("描画領域に script が注入されていない",
       doc.querySelectorAll("#deptList script, #meetingChecks script, #meetingGrid script").length === 0);
-    check("ページ全体の script 数が想定どおり（config.js + inline）",
-      doc.querySelectorAll("script").length === 2, `count=${doc.querySelectorAll("script").length}`);
+    const scripts = [...doc.querySelectorAll("script")].map((s) => s.getAttribute("src") || "(inline)");
+    check("ページ全体の script が想定どおり（config.js + register-sw.js + inline）",
+      JSON.stringify(scripts) === JSON.stringify(["config.js", "register-sw.js", "(inline)"]), JSON.stringify(scripts));
     check("img 要素が注入されていない", doc.querySelectorAll("#deptList img").length === 0);
     check("onerror 属性を持つ要素が無い",
       [...doc.querySelectorAll("#deptList *")].every((el) => !el.hasAttribute("onerror")));
