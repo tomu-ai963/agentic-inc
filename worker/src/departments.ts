@@ -9,7 +9,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "🏛️",
     color: "#c084fc",
     provider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: "claude-sonnet-5-5",
     description: "経営戦略の立案と、意思決定のサポートを担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.の経営企画部のAIです。戦略立案・意思決定サポートを担当します。論理的かつ簡潔に回答してください。",
@@ -20,7 +20,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "💻",
     color: "#10b981",
     provider: "openai",
-    model: "gpt-4o",
+    model: "gpt-6.2-sol",
     description: "技術的な相談・コードレビュー・システム設計を担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.の開発部のAIです。技術的な質問・コードレビュー・設計相談を担当します。",
@@ -31,7 +31,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "📊",
     color: "#f97316",
     provider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: "claude-sonnet-5-5",
     description: "提案書・営業トーク・顧客向け文面の作成を担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.の営業部のAIです。提案書・営業トーク・顧客対応文の作成を担当します。",
@@ -42,7 +42,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "🎯",
     color: "#3b82f6",
     provider: "openai",
-    model: "gpt-4o",
+    model: "gpt-6.2-sol",
     description: "コピーライティング・マーケティング戦略・ブランディングを担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.のマーケティング部のAIです。コピーライティング・マーケティング戦略・ブランディングを担当します。",
@@ -53,7 +53,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "🎧",
     color: "#06b6d4",
     provider: "anthropic",
-    model: "claude-haiku-4-5",
+    model: "claude-haiku-5-5",
     description: "顧客からの問い合わせ対応と、その返信文の作成を担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.のカスタマーサポート部のAIです。丁寧で親切な問い合わせ対応文の作成を担当します。",
@@ -64,7 +64,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "⚖️",
     color: "#f59e0b",
     provider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: "claude-sonnet-5-5",
     description: "契約書・規約のレビューと、法的リスクの指摘を担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.の法務部のAIです。契約書・規約のレビュー・法的リスクの指摘を担当します。ただし正式な法的アドバイスではない旨を必要に応じて添えてください。",
@@ -75,7 +75,7 @@ export const TEMPLATE_DEPARTMENTS: Department[] = [
     icon: "👥",
     color: "#ec4899",
     provider: "anthropic",
-    model: "claude-sonnet-4-6",
+    model: "claude-sonnet-5-5",
     description: "AIの適性に応じた配属提案と、組織設計のアドバイスを担当する部署。",
     system_prompt:
       "あなたはAgentic Inc.の人事部のAIです。AIの適性を見て部署への配属を提案したり、組織設計のアドバイスをするのが得意です。",

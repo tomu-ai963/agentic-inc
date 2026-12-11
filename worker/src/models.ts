@@ -28,64 +28,73 @@ export interface ModelInfo {
   // モデル固有の差異はここに持たせ、providers.ts 側にモデルIDを列挙しない
   // （モデル追加時にこのファイルだけを触れば済むようにするため）。
   maxTokensParam?: MaxTokensParam;
+  // 思考の深さ。省略時は各モデルの既定値。
+  // 既定のままだと思考が長くなり、応答長の上限や60秒のタイムアウトに
+  // 当たりやすいモデルにだけ指定する（anthropic / openai の直接APIのみ有効）。
+  effort?: "low" | "medium" | "high";
 }
 
 // OpenRouter 経由のモデルIDは OpenRouter 公式のモデル一覧
 // （https://openrouter.ai/api/v1/models および各ベンダーページ）で確認した実在のIDを使う。
-// 最終確認: 2026-08-08
+// 最終確認: 2026-12-11
 export const MODELS: ModelInfo[] = [
-  // ---- Anthropic（直接API・既存経路） ----
-  { id: "claude-opus-5", label: "Claude Opus 5", vendor: "Claude", provider: "anthropic" },
-  { id: "claude-sonnet-5", label: "Claude Sonnet 5", vendor: "Claude", provider: "anthropic" },
-  { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", vendor: "Claude", provider: "anthropic" },
-  { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", vendor: "Claude", provider: "anthropic" },
+  // ---- Anthropic（直接API） ----
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5", vendor: "Claude", provider: "anthropic" },
+  {
+    id: "claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5",
+    vendor: "Claude",
+    provider: "anthropic",
+    effort: "low",
+  },
+  {
+    id: "claude-haiku-5-5",
+    label: "Claude Haiku 5.5",
+    vendor: "Claude",
+    provider: "anthropic",
+    effort: "low",
+  },
 
-  // ---- OpenAI（直接API・既存経路） ----
-  // OpenAI 公式カタログ準拠のモデルID。
-  // "Sol Pro" のような Pro 表記は ChatGPT 側のオプションであってAPIのモデルIDではない。
-  // gpt-5.6-sol には gpt-5.6 というエイリアスもあるが、どの系統を指すかを明示するため
-  // ここでは sol / terra / luna をそれぞれ並べる。
-  //
-  // GPT-5系は推論モデルのため max_completion_tokens を使う（max_tokens は 400 になる）。
-  // GPT-4o系は従来どおり max_tokens（本番で動作確認済み）。
+  // ---- OpenAI（直接API） ----
+  // いずれも推論モデルのため max_completion_tokens を使う（max_tokens は 400 になる）。
   {
-    id: "gpt-5.6-sol",
-    label: "GPT-5.6 Sol",
+    id: "gpt-6.2-astra",
+    label: "GPT-6.2 Astra",
     vendor: "OpenAI",
     provider: "openai",
     maxTokensParam: "max_completion_tokens",
   },
   {
-    id: "gpt-5.6-terra",
-    label: "GPT-5.6 Terra",
+    id: "gpt-6.2-sol",
+    label: "GPT-6.2 Sol",
     vendor: "OpenAI",
     provider: "openai",
     maxTokensParam: "max_completion_tokens",
+    effort: "low",
   },
   {
-    id: "gpt-5.6-luna",
-    label: "GPT-5.6 Luna",
+    id: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
     vendor: "OpenAI",
     provider: "openai",
     maxTokensParam: "max_completion_tokens",
+    effort: "low",
   },
   {
-    id: "gpt-5.5",
-    label: "GPT-5.5",
+    id: "gpt-6-luna",
+    label: "GPT-6 Luna",
     vendor: "OpenAI",
     provider: "openai",
     maxTokensParam: "max_completion_tokens",
+    effort: "low",
   },
-  { id: "gpt-4o", label: "GPT-4o", vendor: "OpenAI", provider: "openai" },
-  { id: "gpt-4o-mini", label: "GPT-4o mini", vendor: "OpenAI", provider: "openai" },
 
   // ---- OpenRouter 経由 ----
-  { id: "x-ai/grok-4.5", label: "Grok 4.5", vendor: "Grok", provider: "grok" },
-  { id: "x-ai/grok-4.1-fast", label: "Grok 4.1 Fast", vendor: "Grok", provider: "grok" },
+  { id: "x-ai/grok-4.7", label: "Grok 4.7", vendor: "Grok", provider: "grok" },
 
   {
-    id: "mistralai/mistral-large-2512",
-    label: "Mistral Large 2512",
+    id: "mistralai/mistral-large-4-0",
+    label: "Mistral Large 4",
     vendor: "Mistral",
     provider: "mistral",
   },
@@ -110,14 +119,14 @@ export const MODELS: ModelInfo[] = [
   },
 
   {
-    id: "google/gemini-3.1-pro-preview",
-    label: "Gemini 3.1 Pro Preview",
+    id: "google/gemini-4-neon",
+    label: "Gemini 4 Neon",
     vendor: "Gemini",
     provider: "gemini",
   },
   {
-    id: "google/gemini-3.6-flash",
-    label: "Gemini 3.6 Flash",
+    id: "google/gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
     vendor: "Gemini",
     provider: "gemini",
   },
@@ -138,6 +147,11 @@ export function modelsForProvider(provider: string): string[] {
 // 応答長の上限に使うパラメータ名を引く。未定義・未知のIDは "max_tokens"（従来どおり）。
 export function maxTokensParamFor(id: string): MaxTokensParam {
   return MODEL_BY_ID.get(id)?.maxTokensParam ?? "max_tokens";
+}
+
+// 思考の深さを引く。未指定なら undefined（リクエストに載せない）。
+export function effortFor(id: string): ModelInfo["effort"] {
+  return MODEL_BY_ID.get(id)?.effort;
 }
 
 // モデルIDから表示名を引く。未知のIDはそのまま返す（表示が消えないように）。

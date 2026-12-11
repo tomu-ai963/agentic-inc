@@ -57,7 +57,7 @@ async function run() {
   // sales にだけ max_tokens を明示する（api.test.js と同じ手法）
   H.patchFile(DEPARTMENTS_TS, (s) =>
     s.replace(
-      /(id: "sales",[\s\S]*?model: "claude-sonnet-4-6",)/,
+      /(id: "sales",[\s\S]*?model: "claude-sonnet-5-5",)/,
       "$1\n    max_tokens: 256,"
     )
   );
@@ -119,24 +119,24 @@ async function run() {
       const call = lastCall(mock);
       check("成功する", r.status === 200 && r.data.ok === true, JSON.stringify(r.data).slice(0, 120));
       check("OpenAI 直接の経路を通る", call.url === OPENAI_PATH, call.url);
-      check("部署の既定モデル(gpt-4o)が使われる", call.body.model === "gpt-4o", String(call.body.model));
-      check("応答に使用モデルが載る", r.data.model === "gpt-4o", String(r.data.model));
+      check("部署の既定モデル(gpt-6.2-sol)が使われる", call.body.model === "gpt-6.2-sol", String(call.body.model));
+      check("応答に使用モデルが載る", r.data.model === "gpt-6.2-sol", String(r.data.model));
 
       mock.clear();
       await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false });
       check("Anthropic 部署は Anthropic 直接の経路のまま",
         lastCall(mock).url === ANTHROPIC_PATH, lastCall(mock).url);
       check("Anthropic の既定モデルが使われる",
-        lastCall(mock).body.model === "claude-sonnet-4-6", String(lastCall(mock).body.model));
+        lastCall(mock).body.model === "claude-sonnet-5-5", String(lastCall(mock).body.model));
     }
 
     section("OpenRouter 経由の呼び出し");
     {
       const cases = [
-        ["Grok", "x-ai/grok-4.5"],
-        ["Mistral", "mistralai/mistral-large-2512"],
+        ["Grok", "x-ai/grok-4.7"],
+        ["Mistral", "mistralai/mistral-large-4-0"],
         ["Perplexity", "perplexity/sonar-pro"],
-        ["Gemini", "google/gemini-3.6-flash"],
+        ["Gemini", "google/gemini-4-hydrogen"],
       ];
       for (const [name, id] of cases) {
         mock.clear();
@@ -149,7 +149,7 @@ async function run() {
 
       // OpenAI互換のリクエスト形式になっているか（system + 会話履歴 + max_tokens）
       mock.clear();
-      await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.5" });
+      await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.7" });
       const body = lastCall(mock).body;
       check("system メッセージが先頭に入る",
         body.messages[0].role === "system" && body.messages[0].content.includes("開発部"),
@@ -160,11 +160,11 @@ async function run() {
       check("max_tokens に既定値4000が渡る", body.max_tokens === 4000, String(body.max_tokens));
     }
 
-    section("OpenAI: 応答長パラメータの出し分け（GPT-5系は max_completion_tokens）");
+    section("OpenAI: 応答長パラメータの出し分け（GPT-5系以降は max_completion_tokens）");
     {
-      // GPT-5系は推論モデルで max_tokens を受け付けない。
+      // GPT-5系以降は推論モデルで max_tokens を受け付けない。
       // 本番で "Unsupported parameter: 'max_tokens' ... Use 'max_completion_tokens' instead." を確認済み。
-      for (const id of ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"]) {
+      for (const id of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]) {
         mock.clear();
         const r = await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: id });
         const call = lastCall(mock);
@@ -178,19 +178,6 @@ async function run() {
         check(`${id}: 応答は正常`, r.status === 200 && r.data.ok === true, JSON.stringify(r.data).slice(0, 120));
       }
 
-      // GPT-4o系は従来どおり max_tokens（回帰防止）
-      for (const id of ["gpt-4o", "gpt-4o-mini"]) {
-        mock.clear();
-        await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: id });
-        const call = lastCall(mock);
-        const shape = JSON.stringify({
-          max_tokens: call.body.max_tokens,
-          max_completion_tokens: call.body.max_completion_tokens,
-        });
-        check(`${id}: max_tokens を送る`, call.body.max_tokens === 4000, shape);
-        check(`${id}: max_completion_tokens は送らない`, call.body.max_completion_tokens === undefined, shape);
-      }
-
       // 他プロバイダーは max_tokens のまま（出し分けが波及していないこと）
       mock.clear();
       await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false });
@@ -199,35 +186,53 @@ async function run() {
         JSON.stringify(lastCall(mock).body).slice(0, 150));
 
       mock.clear();
-      await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.5" });
+      await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.7" });
       check("OpenRouter は max_tokens のまま",
         lastCall(mock).body.max_tokens === 4000 && lastCall(mock).body.max_completion_tokens === undefined,
         JSON.stringify(lastCall(mock).body).slice(0, 150));
 
       // 部署の max_tokens 指定も出し分け後のパラメータに載ること（sales は 256 指定）
       mock.clear();
-      await post("/chat", { dept_id: "sales", prompt: "ping", use_memory: false, model: "gpt-5.5" });
+      await post("/chat", { dept_id: "sales", prompt: "ping", use_memory: false, model: "gpt-6-luna" });
       check("部署指定の max_tokens も max_completion_tokens に載る",
         lastCall(mock).body.max_completion_tokens === 256 && lastCall(mock).body.max_tokens === undefined,
         JSON.stringify(lastCall(mock).body).slice(0, 150));
+    }
+
+    section("思考の深さ（effort）の指定");
+    {
+      const send = async (model) => {
+        mock.clear();
+        await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false, model });
+        return lastCall(mock).body;
+      };
+      const sonnet = await send("claude-sonnet-5-5");
+      check("Anthropic は output_config.effort で送る",
+        sonnet.output_config?.effort === "low" && sonnet.reasoning_effort === undefined,
+        JSON.stringify(sonnet.output_config));
+      const sol = await send("gpt-6.2-sol");
+      check("OpenAI は reasoning_effort で送る",
+        sol.reasoning_effort === "low" && sol.output_config === undefined, String(sol.reasoning_effort));
+      const opus = await send("claude-opus-5-5");
+      check("未指定のモデルには載せない", opus.output_config === undefined, JSON.stringify(opus.output_config));
     }
 
     section("モデル切り替え: 部署のプロバイダーを跨いで上書きできる");
     {
       // Anthropic 部署 → OpenRouter経由モデル
       mock.clear();
-      const a = await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false, model: "google/gemini-3.1-pro-preview" });
+      const a = await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false, model: "google/gemini-4-neon" });
       check("Anthropic部署でも OpenRouter へ切り替わる",
         lastCall(mock).url === OPENROUTER_PATH, lastCall(mock).url);
       check("応答に上書き後のモデルが載る",
-        a.data.model === "google/gemini-3.1-pro-preview", String(a.data.model));
+        a.data.model === "google/gemini-4-neon", String(a.data.model));
 
       // OpenRouter経由の部署設定は無いので、逆方向は OpenAI モデルへの切り替えで確認
       mock.clear();
-      await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false, model: "gpt-4o-mini" });
+      await post("/chat", { dept_id: "strategy", prompt: "ping", use_memory: false, model: "gpt-6-luna" });
       check("OpenAI モデルへも切り替わる", lastCall(mock).url === OPENAI_PATH, lastCall(mock).url);
       check("切り替え後のモデルIDが渡る",
-        lastCall(mock).body.model === "gpt-4o-mini", String(lastCall(mock).body.model));
+        lastCall(mock).body.model === "gpt-6-luna", String(lastCall(mock).body.model));
     }
 
     section("モデル切り替え: /meeting");
@@ -236,7 +241,7 @@ async function run() {
       const r = await post("/meeting", {
         dept_ids: ["strategy", "engineering"],
         prompt: "議題",
-        model: "x-ai/grok-4.5",
+        model: "x-ai/grok-4.7",
       });
       check("両部署とも成功する",
         r.data.results.strategy.ok && r.data.results.engineering.ok,
@@ -245,7 +250,7 @@ async function run() {
         mock.requests.length === 2 && mock.requests.every((q) => q.url === OPENROUTER_PATH),
         JSON.stringify(mock.requests.map((q) => q.url)));
       check("2件とも指定モデルを使う",
-        mock.requests.every((q) => q.body.model === "x-ai/grok-4.5"),
+        mock.requests.every((q) => q.body.model === "x-ai/grok-4.7"),
         JSON.stringify(mock.requests.map((q) => q.body.model)));
 
       mock.clear();
@@ -263,7 +268,7 @@ async function run() {
         ["OpenRouter形式だが未登録", { dept_id: "engineering", prompt: "x", model: "x-ai/grok-99" }],
         ["数値", { dept_id: "engineering", prompt: "x", model: 123 }],
         ["空文字", { dept_id: "engineering", prompt: "x", model: "  " }],
-        ["配列", { dept_id: "engineering", prompt: "x", model: ["gpt-4o"] }],
+        ["配列", { dept_id: "engineering", prompt: "x", model: ["gpt-6.2-sol"] }],
       ];
       for (const [name, body] of cases) {
         mock.clear();
@@ -280,12 +285,12 @@ async function run() {
 
     section("Anthropic: thinking ブロックを含む応答のパース");
     {
-      // claude-sonnet-5 / claude-opus-5 は extended thinking が既定で有効なため、
+      // claude-sonnet-5-5 / claude-opus-5-5 は extended thinking が既定で有効なため、
       // content の先頭に type:"thinking" が入り text ブロックが複数に割れる。
       // 位置決め打ちで content[0].text を読むと 200 なのに undefined になる（本番で発生）。
       mock.setMode("thinking");
       const r = await post("/chat", {
-        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5",
+        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5-5",
       });
       check("200 で成功する（thinking で落ちない）",
         r.status === 200 && r.data.ok === true, JSON.stringify(r.data).slice(0, 200));
@@ -295,12 +300,12 @@ async function run() {
         String(r.data.text).startsWith("MOCK-OK(") && String(r.data.text).endsWith(TEXT_SUFFIX),
         String(r.data.text).slice(0, 200));
       check("連結後もモデルIDが読み取れる",
-        String(r.data.text).includes("claude-sonnet-5"), String(r.data.text).slice(0, 200));
+        String(r.data.text).includes("claude-sonnet-5-5"), String(r.data.text).slice(0, 200));
 
       // 回帰防止: thinking なしの従来応答も従来どおり読める
       mock.setMode("ok");
       const plain = await post("/chat", {
-        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-4-6",
+        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5-5",
       });
       check("thinking なしの従来応答も読める",
         plain.status === 200 && plain.data.ok === true &&
@@ -314,7 +319,7 @@ async function run() {
     {
       mock.setMode("thinkingonly");
       const r = await post("/chat", {
-        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5",
+        dept_id: "strategy", prompt: "ping", use_memory: false, model: "claude-sonnet-5-5",
       });
       const s = JSON.stringify(r.data);
       check("502 が返る", r.status === 502, s);
@@ -328,7 +333,7 @@ async function run() {
       // OpenAI互換形式は推論内容が message.reasoning に入り content には混ざらないため、
       // Anthropic と同種の位置決め打ち問題は起きない。その前提が崩れていないことを確認する。
       mock.setMode("thinking");
-      for (const id of ["x-ai/grok-4.5", "google/gemini-3.1-pro-preview"]) {
+      for (const id of ["x-ai/grok-4.7", "google/gemini-4-neon"]) {
         const r = await post("/chat", {
           dept_id: "engineering", prompt: "ping", use_memory: false, model: id,
         });
@@ -345,7 +350,7 @@ async function run() {
     section("OpenRouter のエラーを生で返さない（P2-6 と同じ方針）");
     {
       mock.setMode("error401");
-      const r = await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.5" });
+      const r = await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.7" });
       const s = JSON.stringify(r.data);
       check("502 が返る", r.status === 502, s);
       check("APIキー断片が漏れない", !s.includes("sk-proj"), s);
@@ -353,7 +358,7 @@ async function run() {
       check("汎用文言になっている", String(r.data.error).includes("AIの呼び出しに失敗しました"), s);
 
       mock.setMode("badshape");
-      const b = await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.5" });
+      const b = await post("/chat", { dept_id: "engineering", prompt: "ping", use_memory: false, model: "x-ai/grok-4.7" });
       check("想定外の応答形状でも汎用エラー（例外にしない）",
         b.status === 502 && String(b.data.error).includes("AIの呼び出しに失敗しました"),
         JSON.stringify(b.data));
@@ -363,7 +368,7 @@ async function run() {
     section("会話メモリは切り替えの影響を受けない");
     {
       await post("/reset-memory", { dept_id: "legal" });
-      const r1 = await post("/chat", { dept_id: "legal", prompt: "hello", use_memory: true, model: "x-ai/grok-4.5" });
+      const r1 = await post("/chat", { dept_id: "legal", prompt: "hello", use_memory: true, model: "x-ai/grok-4.7" });
       check("切り替え時もメモリに積まれる", r1.data.memory_count === 2, JSON.stringify(r1.data));
 
       const r2 = await post("/chat", { dept_id: "legal", prompt: "again", use_memory: true });

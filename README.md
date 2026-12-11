@@ -150,12 +150,12 @@ Worker のテストは実API（OpenAI / Anthropic / OpenRouter）を叩かない
 // POST /chat
 { "dept_id": "engineering", "prompt": "...", "use_memory": true }
 // model を足すと、その部署のデフォルトモデルをこのリクエストだけ上書きできる
-{ "dept_id": "engineering", "prompt": "...", "model": "x-ai/grok-4.5" }
+{ "dept_id": "engineering", "prompt": "...", "model": "x-ai/grok-4.7" }
 
 // POST /meeting
 { "dept_ids": ["strategy", "engineering"], "prompt": "..." }
 // model 指定時は参加部署すべてがそのモデルで回答する
-{ "dept_ids": ["strategy", "engineering"], "prompt": "...", "model": "google/gemini-3.6-flash" }
+{ "dept_ids": ["strategy", "engineering"], "prompt": "...", "model": "google/gemini-4-hydrogen" }
 
 // POST /hr-assign
 { "role_description": "データ分析が得意なAIを採用したい" }
@@ -176,12 +176,12 @@ Anthropic / OpenAI は各社の API を直接呼び、それ以外は **OpenRout
 
 | プロバイダー | 経路 | 必要な Secret | モデル例 |
 |---|---|---|---|
-| `anthropic` | Anthropic 直接 | `ANTHROPIC_API_KEY` | `claude-opus-5` / `claude-sonnet-4-6` / `claude-haiku-4-5` |
-| `openai` | OpenAI 直接 | `OPENAI_API_KEY` | `gpt-5.6-sol` / `gpt-5.6-terra` / `gpt-5.6-luna` / `gpt-5.5` / `gpt-4o` |
-| `grok` | OpenRouter | `OPENROUTER_API_KEY` | `x-ai/grok-4.5` / `x-ai/grok-4.1-fast` |
-| `mistral` | OpenRouter | `OPENROUTER_API_KEY` | `mistralai/mistral-large-2512` |
+| `anthropic` | Anthropic 直接 | `ANTHROPIC_API_KEY` | `claude-opus-5-5` / `claude-sonnet-5-5` / `claude-haiku-5-5` |
+| `openai` | OpenAI 直接 | `OPENAI_API_KEY` | `gpt-6.2-astra` / `gpt-6.2-sol` / `gpt-6.1-terra` / `gpt-6-luna` |
+| `grok` | OpenRouter | `OPENROUTER_API_KEY` | `x-ai/grok-4.7` |
+| `mistral` | OpenRouter | `OPENROUTER_API_KEY` | `mistralai/mistral-large-4-0` |
 | `perplexity` | OpenRouter | `OPENROUTER_API_KEY` | `perplexity/sonar-pro` |
-| `gemini` | OpenRouter | `OPENROUTER_API_KEY` | `google/gemini-3.1-pro-preview` / `google/gemini-3.6-flash` |
+| `gemini` | OpenRouter | `OPENROUTER_API_KEY` | `google/gemini-4-neon` / `google/gemini-4-hydrogen` |
 
 OpenRouter 経由のモデルIDは `vendor/model` 形式（OpenRouter 公式の表記そのまま）。
 Anthropic / OpenAI はネイティブのモデルIDを使うため、両者が衝突することはない。
@@ -192,14 +192,14 @@ Anthropic / OpenAI はネイティブのモデルIDを使うため、両者が�
 プロバイダーごとの許可モデル一覧（宣言外モデルの呼び出しを弾く検証）・`GET /models`・
 `model` パラメータの検証はすべてこの配列から導出される。
 
-モデル固有のリクエスト差異も `MODELS` 側に持たせる方針にしてある。現状は `maxTokensParam` の1つ:
+モデル固有のリクエスト差異も `MODELS` 側に持たせる方針にしてある。現状は `maxTokensParam` と `effort`（思考の深さ。省略時は各モデルの既定）の2つ:
 
 ```ts
-// OpenAI の推論モデル（GPT-5系）は max_tokens を受け付けず 400 を返す
-{ id: "gpt-5.5", ..., maxTokensParam: "max_completion_tokens" }
+// OpenAI の推論モデル（GPT-5系以降）は max_tokens を受け付けず 400 を返す
+{ id: "gpt-6.2-sol", ..., maxTokensParam: "max_completion_tokens" }
 ```
 
-省略時は `max_tokens`。GPT-4o系・Anthropic・OpenRouter 経由はいずれも省略でよい。
+省略時は `max_tokens`。Anthropic・OpenRouter 経由はいずれも省略でよい。
 `providers.ts` 側にモデルIDを列挙しないため、モデルを追加してもこのファイルだけで完結する。
 
 ### モデル切り替えの使い方
@@ -215,15 +215,13 @@ Anthropic / OpenAI はネイティブのモデルIDを使うため、両者が�
 > **注意**: OpenAI のモデルIDは公式カタログ準拠で登録していますが、実キー投入時に
 > `GET https://api.openai.com/v1/models` を叩いて、利用アカウントで実際に使えるIDかを
 > 確認してください（アカウントのティアによって利用可否が変わります）。
-> `gpt-5.6-sol` には `gpt-5.6` というエイリアスもあります。
-> なお `Sol Pro` のような Pro 表記は ChatGPT 側のオプションで、APIのモデルIDではありません。
 
 ### max_tokens の既定値
 
 `providers.ts` の `DEFAULT_MAX_TOKENS` は **4000**（部署定義で `max_tokens` を指定した場合はそちらが優先）。
 
-`claude-opus-5` のように thinking が既定で有効なモデルは、思考トークンも `max_tokens` に含まれます。
-どの部署でもドロップダウンから Opus 5 を選べるため、既定値側で余裕を持たせています。
+`claude-opus-5-5` のように thinking が既定で有効なモデルは、思考トークンも `max_tokens` に含まれます。
+どの部署でもドロップダウンから Opus 5.5 を選べるため、既定値側で余裕を持たせています。
 `max_tokens` は上限であって予約ではなく、課金は実際に生成された分だけなので、
 他モデルのコストには影響しません。
 

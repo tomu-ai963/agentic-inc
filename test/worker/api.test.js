@@ -40,9 +40,9 @@ async function run() {
   //   support … 宣言外のモデルに変更（P2-4）
   H.patchFile(DEPARTMENTS_TS, (s) =>
     s.replace(
-      /(id: "sales",[\s\S]*?model: "claude-sonnet-4-6",)/,
+      /(id: "sales",[\s\S]*?model: "claude-sonnet-5-5",)/,
       "$1\n    max_tokens: 256,"
-    ).replace(/model: "claude-haiku-4-5",/, 'model: "claude-nonexistent-9",')
+    ).replace(/model: "claude-haiku-5-5",/, 'model: "claude-nonexistent-9",')
   );
 
   let worker;

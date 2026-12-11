@@ -2,10 +2,10 @@
 // LLM Council の callOpenAI / callAnthropic パターンを継承し、
 // systemPrompt + 会話履歴(messages) を受け取れるよう拡張。
 import type { CallResult, Department, Env, Message } from "./types";
-import { getModel, maxTokensParamFor, modelsForProvider } from "./models";
+import { effortFor, getModel, maxTokensParamFor, modelsForProvider } from "./models";
 
 // Department.max_tokens 未指定時の既定値。
-// thinking が既定で有効なモデル（claude-opus-5 等）は思考トークンも max_tokens に含まれるため、
+// thinking が既定で有効なモデル（claude-opus-5-5 等）は思考トークンも max_tokens に含まれるため、
 // 1500 だと本文が途中で切れることがある。max_tokens は上限であって予約ではなく、
 // 課金は実際に生成された分だけなので、余裕を持たせても他モデルのコストには影響しない。
 const DEFAULT_MAX_TOKENS = 4000;
@@ -58,11 +58,6 @@ export interface Provider {
   ) => Promise<CallResult>;
 }
 
-// Anthropic はエイリアスではなく日付付きの正式IDが安全なものがあるため正規化
-const ANTHROPIC_MODEL_ALIASES: Record<string, string> = {
-  "claude-haiku-4-5": "claude-haiku-4-5-20251001",
-};
-
 async function callOpenAI(
   model: string,
   messages: Message[],
@@ -71,13 +66,15 @@ async function callOpenAI(
   maxTokens: number
 ): Promise<CallResult> {
   try {
-    // 応答長のパラメータ名はモデルによって異なる（GPT-5系は max_completion_tokens）。
+    // 応答長のパラメータ名はモデルによって異なる（GPT-5系以降は max_completion_tokens）。
     // どちらを使うかは models.ts のモデル定義が持つので、ここにモデルIDは列挙しない。
     const body: Record<string, unknown> = {
       model,
       messages: [{ role: "system", content: systemPrompt }, ...messages],
     };
     body[maxTokensParamFor(model)] = maxTokens;
+    const effort = effortFor(model);
+    if (effort) body.reasoning_effort = effort;
 
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -114,7 +111,7 @@ async function callAnthropic(
   maxTokens: number
 ): Promise<CallResult> {
   try {
-    const resolvedModel = ANTHROPIC_MODEL_ALIASES[model] || model;
+    const effort = effortFor(model);
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -123,10 +120,11 @@ async function callAnthropic(
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: resolvedModel,
+        model,
         max_tokens: maxTokens,
         system: systemPrompt,
         messages,
+        ...(effort ? { output_config: { effort } } : {}),
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -135,7 +133,7 @@ async function callAnthropic(
       return providerFailure("anthropic", model, res.status, data?.error?.message);
     }
     // content は複数ブロックの配列で、順番も種類もモデルによって変わる。
-    // extended thinking が既定で有効なモデル（claude-sonnet-5 / claude-opus-5 等）は
+    // extended thinking が既定で有効なモデル（claude-sonnet-5-5 / claude-opus-5-5 等）は
     // 先頭に type: "thinking" が入るため、位置ではなく type で判定する。
     const blocks: any[] = Array.isArray(data?.content) ? data.content : [];
     const textBlocks = blocks.filter(
